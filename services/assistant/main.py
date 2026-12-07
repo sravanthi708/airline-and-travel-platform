@@ -7,6 +7,7 @@ If the gateway refuses or is down, the assistant answers from the facts alone.
 """
 import json
 import os
+import re
 import time
 from datetime import date as Date, timedelta
 from pathlib import Path
@@ -162,9 +163,33 @@ async def call_llm(messages: list[dict]) -> dict:
     }
 
 
-def fallback_reply(ctx: dict, language: str) -> str:
+# Rule-based fallback: the question is sorted by keywords (English and Spanish word stems).
+_GREETING = re.compile(r"^\W*(hi|hello|hey|hola|good (morning|afternoon|evening)|buenos d[ií]as|buenas( tardes| noches)?"
+                       r"|thanks?( you)?|gracias)\W*$", re.I)
+_ON_TOPIC = re.compile(r"\b(flight|delay|late|cancel|rebook|re-book|option|status|booking|reservation|depart|arriv"
+                       r"|gate|seat|connect|alternativ|disrupt|change|next|reschedul|miss|stuck|wait"
+                       r"|vuelo|retras|reserva|opci|cambi|salida|llegada|puerta|asiento|siguiente)", re.I)
+# Travel questions this POC has no data for: answered with a hand-off to an agent.
+_NO_DATA = re.compile(r"\b(food|meal|eat|drink|snack|hungry|baggage|luggage|bag|suitcase|refund|compensat|money"
+                      r"|voucher|hotel|lounge|wifi|wi-fi|pet|wheelchair|visa|passport|insurance|upgrade|price|fare"
+                      r"|comida|equipaje|maleta|reembolso|compensaci|hotel|precio)", re.I)
+
+
+def fallback_reply(ctx: dict, language: str, message: str = "", source: str = "") -> str:
     """Rule-based answer from the facts, used when the AI gateway does not answer."""
     es = language == "es"
+    if source == "gateway-blocked":
+        return ("Lo siento, no puedo ayudar con esa solicitud. Puedo informarle sobre su vuelo y sus opciones."
+                if es else "Sorry, I can't help with that request. I can tell you about your flight and your options.")
+    if message and not _GREETING.match(message) and not _ON_TOPIC.search(message):
+        if _NO_DATA.search(message):
+            return ("No tengo esa información. Un agente de SkyLink Air puede ayudarle en el aeropuerto o por teléfono."
+                    if es else "I don't have information about that. A SkyLink Air agent can help you at the "
+                               "airport or by phone. I can tell you about your flight status and rebooking options.")
+        return ("Solo puedo ayudar con interrupciones de vuelos de SkyLink Air: estado del vuelo, retrasos, "
+                "cancelaciones y opciones de cambio." if es else
+                "I can only help with SkyLink Air flight disruptions: your flight status, delays, cancellations "
+                "and rebooking options. Try \"What are my options?\"")
     booking = ctx.get("booking")
     if booking:
         f = booking["flight"]
@@ -207,5 +232,5 @@ async def chat(req: ChatRequest):
     ctx = await build_context(req.pnr)
     result = await call_llm(build_messages(req, ctx))
     if result["reply"] is None:
-        result["reply"] = fallback_reply(ctx, req.language)
+        result["reply"] = fallback_reply(ctx, req.language, req.message, result["source"])
     return {**result, "context": ctx}
