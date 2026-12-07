@@ -93,6 +93,23 @@ resource "konnect_portal" "skylink" {
   labels                    = { env = "poc", managedby = "terraform" }
 }
 
+# Branding: replaces Konnect's placeholder "Company" logo. The PNGs are in assets/.
+resource "konnect_portal_logo" "skylink" {
+  portal_id = konnect_portal.skylink.id
+  data      = "data:image/png;base64,${filebase64("${path.module}/assets/skylink-logo.png")}"
+}
+
+resource "konnect_portal_favicon" "skylink" {
+  portal_id = konnect_portal.skylink.id
+  data      = "data:image/png;base64,${filebase64("${path.module}/assets/skylink-favicon.png")}"
+}
+
+# No application auth strategy (default_application_auth_strategy_id stays unset) on
+# purpose: a strategy makes Konnect add konnect-application-auth to the published
+# services, which would reject the Keycloak consumers (mobile-app, ops-agent, partners)
+# that are not portal applications. Partner credentials come from Keycloak through
+# scripts/onboard_partner.py instead.
+
 resource "konnect_portal_customization" "skylink" {
   portal_id = konnect_portal.skylink.id
   theme = {
