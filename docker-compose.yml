@@ -1,0 +1,54 @@
+# Quick local run of the services WITHOUT Kong, to check the code works.
+# The real deployment (Kong in front of everything) goes to Kubernetes.
+#
+#   docker compose up --build -d
+#   docker compose exec ollama ollama pull llama3.2:1b     # first time only
+#   open http://localhost:8004  (chat page)
+x-service: &service
+  build:
+    context: ./services
+  restart: unless-stopped
+
+services:
+  flight-search:
+    <<: *service
+    build: { context: ./services, args: { SERVICE: flight_search } }
+    ports: ["8001:8000"]
+
+  bookings-v1:
+    <<: *service
+    build: { context: ./services, args: { SERVICE: bookings } }
+    environment: { SERVICE_VERSION: v1 }
+    ports: ["8002:8000"]
+
+  bookings-v2:
+    <<: *service
+    build: { context: ./services, args: { SERVICE: bookings } }
+    environment: { SERVICE_VERSION: v2 }
+    ports: ["8012:8000"]
+
+  checkin:
+    <<: *service
+    build: { context: ./services, args: { SERVICE: checkin } }
+    environment: { BOOKINGS_URL: http://bookings-v1:8000 }
+    ports: ["8003:8000"]
+
+  assistant:
+    <<: *service
+    build: { context: ./services, args: { SERVICE: assistant } }
+    environment:
+      FLIGHTS_URL: http://flight-search:8000
+      BOOKINGS_URL: http://bookings-v1:8000
+      # Local only: straight to Ollama. In Kubernetes this points at the Kong AI Gateway route.
+      AI_GATEWAY_URL: http://ollama:11434/v1/chat/completions
+      AI_MODEL: llama3.2:1b
+    ports: ["8004:8000"]
+
+  ollama:
+    image: ollama/ollama:latest
+    ports: ["11434:11434"]
+    volumes: ["ollama:/root/.ollama"]
+    restart: unless-stopped
+
+volumes:
+  ollama:

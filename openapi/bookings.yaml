@@ -1,0 +1,205 @@
+openapi: 3.1.0
+info:
+  title: SkyLink Bookings API
+  description: Create, read and rebook SkyLink Air bookings. Mock data for the Kong
+    POC.
+  version: 1.0.0
+paths:
+  /bookings/{pnr}:
+    get:
+      tags:
+      - bookings
+      summary: Get a booking by PNR
+      operationId: get_booking_bookings__pnr__get
+      parameters:
+      - name: pnr
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Pnr
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /bookings:
+    post:
+      tags:
+      - bookings
+      summary: Create a booking
+      operationId: create_booking_bookings_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BookingRequest'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /bookings/{pnr}/rebook:
+    post:
+      tags:
+      - bookings
+      summary: Move a booking to another flight
+      operationId: rebook_bookings__pnr__rebook_post
+      parameters:
+      - name: pnr
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Pnr
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RebookRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+components:
+  schemas:
+    BookingRequest:
+      properties:
+        flight_number:
+          type: string
+          title: Flight Number
+          examples:
+          - SL101
+        date:
+          type: string
+          format: date
+          title: Date
+        cabin:
+          type: string
+          pattern: ^(ECONOMY|PREMIUM|BUSINESS)$
+          title: Cabin
+          default: ECONOMY
+        passenger:
+          $ref: '#/components/schemas/Passenger'
+      type: object
+      required:
+      - flight_number
+      - date
+      - passenger
+      title: BookingRequest
+    HTTPValidationError:
+      properties:
+        detail:
+          items:
+            $ref: '#/components/schemas/ValidationError'
+          type: array
+          title: Detail
+      type: object
+      title: HTTPValidationError
+    Passenger:
+      properties:
+        first_name:
+          type: string
+          title: First Name
+          examples:
+          - Maria
+        last_name:
+          type: string
+          title: Last Name
+          examples:
+          - Garcia
+        email:
+          type: string
+          title: Email
+          examples:
+          - maria.garcia@example.com
+        phone:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Phone
+        passport_number:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Passport Number
+        loyalty_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Loyalty Id
+      type: object
+      required:
+      - first_name
+      - last_name
+      - email
+      title: Passenger
+    RebookRequest:
+      properties:
+        new_flight_number:
+          type: string
+          title: New Flight Number
+          examples:
+          - SL206
+        new_date:
+          anyOf:
+          - type: string
+            format: date
+          - type: 'null'
+          title: New Date
+      type: object
+      required:
+      - new_flight_number
+      title: RebookRequest
+    ValidationError:
+      properties:
+        loc:
+          items:
+            anyOf:
+            - type: string
+            - type: integer
+          type: array
+          title: Location
+        msg:
+          type: string
+          title: Message
+        type:
+          type: string
+          title: Error Type
+        input:
+          title: Input
+        ctx:
+          type: object
+          title: Context
+      type: object
+      required:
+      - loc
+      - msg
+      - type
+      title: ValidationError
+servers:
+- url: http://bookings-v1.airline.svc.cluster.local:8000

@@ -1,0 +1,55 @@
+# Loyalty API: no backend exists yet. Kong's Mocking plugin answers from the
+# examples in this spec, so partners can try the API before it is built.
+openapi: 3.0.3
+info:
+  title: SkyLink Loyalty API
+  version: 1.0.0
+  description: Loyalty points balance and history for SkyLink Air members. Served by the Kong Mocking plugin (no upstream yet).
+servers:
+  - url: http://loyalty.airline.svc.cluster.local:8000
+paths:
+  /loyalty/{member_id}:
+    get:
+      tags: [loyalty]
+      summary: Get a member's points balance and tier
+      parameters:
+        - name: member_id
+          in: path
+          required: true
+          schema: { type: string }
+          example: SL-1000234
+      responses:
+        "200":
+          description: Member balance
+          content:
+            application/json:
+              example:
+                member_id: SL-1000234
+                tier: GOLD
+                points_balance: 48250
+                tier_points: 1320
+                next_tier: PLATINUM
+                points_to_next_tier: 680
+                expiring_points: { amount: 3000, expires_on: "2027-03-31" }
+  /loyalty/{member_id}/transactions:
+    get:
+      tags: [loyalty]
+      summary: Recent points earned and spent
+      parameters:
+        - name: member_id
+          in: path
+          required: true
+          schema: { type: string }
+          example: SL-1000234
+      responses:
+        "200":
+          description: Points history
+          content:
+            application/json:
+              example:
+                member_id: SL-1000234
+                transactions:
+                  - { date: "2026-11-02", type: EARN, points: 2600, description: "Flight SL101 JFK-LHR" }
+                  - { date: "2026-11-20", type: EARN, points: 2400, description: "Flight SL206 LHR-DXB" }
+                  - { date: "2026-11-28", type: REDEEM, points: -15000, description: "Upgrade to Business, SL307" }
+                  - { date: "2026-12-05", type: COMPENSATION, points: 5000, description: "Goodwill for delay on SL404" }

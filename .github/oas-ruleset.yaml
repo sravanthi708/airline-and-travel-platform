@@ -1,0 +1,23 @@
+# Minimal OpenAPI rules checked in CI (deck file lint, Spectral format).
+rules:
+  operation-summary:
+    description: Every operation needs a summary (shown in the Dev Portal).
+    given: $.paths[*][get,post,put,patch,delete]
+    severity: error
+    then:
+      field: summary
+      function: truthy
+  info-description:
+    description: Every API needs a description.
+    given: $.info
+    severity: error
+    then:
+      field: description
+      function: truthy
+  servers-defined:
+    description: A server URL is required to generate the Kong service.
+    given: $
+    severity: error
+    then:
+      field: servers
+      function: truthy

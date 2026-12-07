@@ -1,0 +1,18 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+.env
+*.pem
+*.key
+*.crt
+.secrets/
+/build/
+
+# Postman environment with client secrets (scripts/make_postman.py)
+postman/*.postman_environment.json

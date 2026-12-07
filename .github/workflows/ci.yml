@@ -1,0 +1,80 @@
+# CI: runs on GitHub-hosted Ubuntu for every pull request and branch push, and is
+# called by cd.yml before each deployment. Nothing here touches the cluster.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches-ignore: [main]
+  workflow_call:
+    secrets:
+      KONNECT_TOKEN:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    env:
+      DECK_KONNECT_ADDR: https://us.api.konghq.com
+      DECK_KONNECT_CONTROL_PLANE_NAME: airline-poc
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements-dev.txt
+            services/requirements.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+
+      - name: Unit tests
+        run: python -m pytest -q tests
+
+      - name: OpenAPI specs match the code
+        run: |
+          python scripts/export_openapi.py
+          git diff --exit-code openapi/ || (echo "::error::openapi/ is out of date: run scripts/export_openapi.py and commit"; exit 1)
+
+      - uses: kong/setup-deck@v1
+        with:
+          deck-version: "1.65.1"
+          wrapper: false
+
+      - name: OpenAPI -> Kong config (decK pipeline)
+        run: python scripts/build_kong_config.py
+
+      - name: Lint OpenAPI specs
+        run: |
+          for spec in openapi/*.yaml; do deck file lint -s "$spec" --fail-severity error .github/oas-ruleset.yaml; done
+
+      - name: Diff against Konnect (what a deploy would change)
+        env:
+          DECK_KONNECT_TOKEN: ${{ secrets.KONNECT_TOKEN }}
+        if: env.DECK_KONNECT_TOKEN != ''
+        run: deck gateway diff build/kong.yaml --select-tag skylink-poc
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kong-config
+          path: build/kong.yaml
+
+  terraform:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - name: Format
+        run: terraform fmt -check -recursive terraform
+      - name: Validate
+        run: |
+          for m in konnect platform; do
+            terraform -chdir=terraform/$m init -backend=false -input=false
+            terraform -chdir=terraform/$m validate
+          done

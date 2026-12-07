@@ -1,0 +1,89 @@
+# CD: every push to main is tested (ci.yml), then deployed by a self-hosted runner on
+# the POC laptop, which can reach Docker Desktop Kubernetes:
+#   1. build the service images (tag = commit SHA)
+#   2. Terraform: Konnect control plane + vault, then the data plane and services
+#   3. decK: OpenAPI-generated services, routes and plugins -> Konnect
+#   4. end-to-end smoke test through Kong
+name: CD
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-poc
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+    secrets: inherit
+
+  deploy:
+    needs: ci
+    runs-on: [self-hosted, windows, skylink-poc]
+    environment: poc
+    env:
+      STATE_DIR: C:/skylink-poc-state
+      TF_IN_AUTOMATION: "1"
+      TF_VAR_konnect_token: ${{ secrets.KONNECT_TOKEN }}
+      TF_VAR_gemini_api_key: ${{ secrets.GEMINI_API_KEY }}
+      DECK_KONNECT_TOKEN: ${{ secrets.KONNECT_TOKEN }}
+      DECK_KONNECT_ADDR: https://us.api.konghq.com
+      DECK_KONNECT_CONTROL_PLANE_NAME: airline-poc
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tools
+        run: |
+          $ErrorActionPreference = "Stop"
+          python --version; terraform version; deck version; kubectl version --client; docker version --format "{{.Server.Version}}"
+          python -m venv .venv
+          .\.venv\Scripts\python -m pip install --quiet -r requirements-dev.txt
+
+      - name: Build images
+        run: |
+          $tag = "${{ github.sha }}".Substring(0, 8)
+          "IMAGE_TAG=$tag" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          .\scripts\build-images.ps1 -Tag $tag
+
+      - name: Terraform - Konnect (control plane, vault, DP certificate)
+        run: |
+          terraform -chdir=terraform/konnect init -input=false "-backend-config=path=$env:STATE_DIR/konnect.tfstate"
+          if ($LASTEXITCODE) { exit 1 }
+          terraform -chdir=terraform/konnect apply -auto-approve -input=false
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: Terraform - platform (Kong data plane, Redis, Keycloak, services)
+        run: |
+          terraform -chdir=terraform/platform init -input=false "-backend-config=path=$env:STATE_DIR/platform.tfstate"
+          if ($LASTEXITCODE) { exit 1 }
+          terraform -chdir=terraform/platform apply -auto-approve -input=false "-var=image_tag=$env:IMAGE_TAG"
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: decK - OpenAPI to Konnect services, routes and plugins
+        run: |
+          .\.venv\Scripts\python scripts\build_kong_config.py
+          if ($LASTEXITCODE) { exit 1 }
+          deck gateway sync build/kong.yaml --select-tag skylink-poc
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: Wait for rollout
+        run: |
+          foreach ($d in "flight-search","bookings-v1","bookings-v2","checkin","assistant") {
+            kubectl rollout status "deploy/$d" -n airline --timeout=180s
+            if ($LASTEXITCODE) { exit 1 }
+          }
+          Start-Sleep -Seconds 15   # data planes pick up the new Konnect config
+
+      - name: Smoke test through Kong
+        run: |
+          .\.venv\Scripts\python scripts\smoke_test.py
+          if ($LASTEXITCODE) { exit 1 }

@@ -1,0 +1,45 @@
+# Consumers. The openid-connect plugin maps the token's azp claim (the Keycloak
+# client ID) to the consumer with the same username.
+# Rate limits are shared across both Kong replicas through Redis.
+_format_version: "3.0"
+
+consumers:
+  - username: mobile-app
+    custom_id: keycloak:mobile-app
+    plugins:
+      - name: rate-limiting-advanced
+        config: &limits
+          identifier: consumer
+          limit: [1000]
+          window_size: [60]
+          strategy: redis
+          sync_rate: 0
+          redis:
+            host: redis.kong.svc.cluster.local
+            port: 6379
+
+  - username: travel-partner
+    custom_id: keycloak:travel-partner
+    plugins:
+      - name: rate-limiting-advanced
+        config:
+          <<: *limits
+          limit: [100]
+      # Partners never see passport or phone numbers.
+      - name: response-transformer-advanced
+        service: skylink-bookings-api
+        config:
+          # Treat "passenger.passport_number" as a path into nested JSON.
+          dots_in_keys: false
+          remove:
+            json:
+              - passenger.passport_number
+              - passenger.phone
+
+  - username: ops-agent
+    custom_id: keycloak:ops-agent
+    plugins:
+      - name: rate-limiting-advanced
+        config:
+          <<: *limits
+          limit: [300]

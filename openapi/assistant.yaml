@@ -1,0 +1,96 @@
+openapi: 3.1.0
+info:
+  title: SkyLink Disruption Assistant API
+  description: AI assistant that helps customers and agents during flight disruptions.
+  version: 1.0.0
+paths:
+  /assistant/chat:
+    post:
+      tags:
+      - assistant
+      summary: Ask the disruption assistant
+      operationId: chat_assistant_chat_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+components:
+  schemas:
+    ChatRequest:
+      properties:
+        message:
+          type: string
+          maxLength: 2000
+          minLength: 1
+          title: Message
+          examples:
+          - My flight is delayed, what are my options?
+        pnr:
+          anyOf:
+          - type: string
+            pattern: ^[A-Za-z0-9]{6}$
+          - type: 'null'
+          title: Pnr
+          description: 6-character booking reference
+          examples:
+          - ABC123
+        language:
+          type: string
+          pattern: ^(en|es)$
+          title: Language
+          default: en
+      type: object
+      required:
+      - message
+      title: ChatRequest
+    HTTPValidationError:
+      properties:
+        detail:
+          items:
+            $ref: '#/components/schemas/ValidationError'
+          type: array
+          title: Detail
+      type: object
+      title: HTTPValidationError
+    ValidationError:
+      properties:
+        loc:
+          items:
+            anyOf:
+            - type: string
+            - type: integer
+          type: array
+          title: Location
+        msg:
+          type: string
+          title: Message
+        type:
+          type: string
+          title: Error Type
+        input:
+          title: Input
+        ctx:
+          type: object
+          title: Context
+      type: object
+      required:
+      - loc
+      - msg
+      - type
+      title: ValidationError
+servers:
+- url: http://assistant.airline.svc.cluster.local:8000

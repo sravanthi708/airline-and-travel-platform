@@ -1,0 +1,12 @@
+# Changes on top of the generated configuration.
+_format_version: "1.0"
+
+patches:
+  # The chat page is not in the OpenAPI spec (it is HTML), so add its route here.
+  # Selecting the routes array appends the values to it.
+  - selectors: ["$..services[?(@.name=='skylink-disruption-assistant-api')].routes"]
+    values:
+      - name: skylink-disruption-assistant-api_chat-page
+        paths: ["~/assistant$"]
+        methods: [GET]
+        strip_path: false

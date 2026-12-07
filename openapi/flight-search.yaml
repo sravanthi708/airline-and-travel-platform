@@ -1,0 +1,145 @@
+openapi: 3.1.0
+info:
+  title: SkyLink Flight Search API
+  description: Search SkyLink Air flights and check live flight status. Mock data
+    for the Kong POC.
+  version: 1.0.0
+paths:
+  /flights/search:
+    get:
+      tags:
+      - flights
+      summary: Search flights between two airports
+      operationId: search_flights_flights_search_get
+      parameters:
+      - name: origin
+        in: query
+        required: true
+        schema:
+          type: string
+          minLength: 3
+          maxLength: 3
+          description: IATA code
+          examples:
+          - LHR
+          title: Origin
+        description: IATA code
+      - name: destination
+        in: query
+        required: true
+        schema:
+          type: string
+          minLength: 3
+          maxLength: 3
+          description: IATA code
+          examples:
+          - DXB
+          title: Destination
+        description: IATA code
+      - name: date
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date
+          description: Travel date (YYYY-MM-DD)
+          examples:
+          - '2026-12-10'
+          title: Date
+        description: Travel date (YYYY-MM-DD)
+      - name: cabin
+        in: query
+        required: false
+        schema:
+          type: string
+          pattern: ^(ECONOMY|PREMIUM|BUSINESS)$
+          default: ECONOMY
+          title: Cabin
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /flights/{flight_number}/status:
+    get:
+      tags:
+      - flights
+      summary: Live status of one flight
+      operationId: get_flight_status_flights__flight_number__status_get
+      parameters:
+      - name: flight_number
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Flight Number
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /disruptions:
+    get:
+      tags:
+      - flights
+      summary: All flights currently delayed or cancelled
+      operationId: list_disruptions_disruptions_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+components:
+  schemas:
+    HTTPValidationError:
+      properties:
+        detail:
+          items:
+            $ref: '#/components/schemas/ValidationError'
+          type: array
+          title: Detail
+      type: object
+      title: HTTPValidationError
+    ValidationError:
+      properties:
+        loc:
+          items:
+            anyOf:
+            - type: string
+            - type: integer
+          type: array
+          title: Location
+        msg:
+          type: string
+          title: Message
+        type:
+          type: string
+          title: Error Type
+        input:
+          title: Input
+        ctx:
+          type: object
+          title: Context
+      type: object
+      required:
+      - loc
+      - msg
+      - type
+      title: ValidationError
+servers:
+- url: http://flight-search.airline.svc.cluster.local:8000
