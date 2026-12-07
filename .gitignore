@@ -16,3 +16,6 @@ __pycache__/
 
 # Postman environment with client secrets (scripts/make_postman.py)
 postman/*.postman_environment.json
+
+# Word lock files
+~$*

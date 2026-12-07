@@ -367,7 +367,8 @@ table(["Component", "Runs in", "Role"], [
     ["Keycloak", "Kubernetes, namespace keycloak", "OAuth 2.0 / OIDC server: realm skylink, one client per consumer app, issues JWTs"],
     ["Konnect Config Store", "Kong Konnect", "Vault for secrets such as the Gemini API key, referenced by plugins"],
     ["Dev Portal and Service Catalog", "Kong Konnect", "Partner onboarding, API documentation and try-it; inventory of all APIs"],
-    ["Kong Gateway data plane ×2", "Kubernetes, namespace kong", "Handles all API and AI traffic and enforces every plugin"],
+    ["NGINX edge proxy ×2", "Kubernetes, namespace edge", "Single public entry point (localhost:80): per-IP rate and connection caps, body-size limit, timeouts, correlation ID, client IP in X-Forwarded-For"],
+    ["Kong Gateway data plane ×2", "Kubernetes, namespace kong (ClusterIP)", "Receives all traffic from NGINX and enforces every API and AI plugin"],
     ["Redis Stack", "Kubernetes, namespace kong", "Shared rate-limit counters, proxy cache and semantic-cache vectors"],
     ["Airline services", "Kubernetes, namespace airline", "Python FastAPI mock services: flight search, bookings v1 and v2, check-in, assistant"],
     ["Prometheus, Grafana, Loki, Alloy", "Kubernetes, namespace monitoring", "Metrics, dashboards and logs"],
@@ -391,6 +392,7 @@ h1("6. Kubernetes deployment design")
 h2("6.1 Workloads and memory budget")
 para("Docker Desktop may use 6 GB of memory on a 7.7 GB laptop. Each workload has a memory limit so that the stack fits:")
 table(["Workload", "Namespace", "Replicas", "Memory request / limit"], [
+    ["NGINX edge proxy", "edge", "2", "16 Mi / 64 Mi each"],
     ["Kong Gateway data plane", "kong", "2 (HPA; ceiling is a variable)", "256 Mi / 512 Mi each"],
     ["Redis Stack", "kong", "1", "128 Mi / 256 Mi"],
     ["flight-search, bookings-v1, bookings-v2, checkin, assistant", "airline", "1 each", "64 Mi / 128 Mi each"],
@@ -409,6 +411,8 @@ h2("6.2 High availability in the POC")
 bullets([
     ("Control plane outside the cluster. ", "Konnect hosts the control plane. If it is unreachable, the data planes "
      "keep serving traffic with their last configuration."),
+    ("Two edge proxies. ", "Two NGINX pods take all incoming traffic behind one LoadBalancer, so the entry point "
+     "is not a single point of failure. NGINX retries on the other Kong pod if a connection fails."),
     ("Two data plane replicas. ", "A Kubernetes Service balances traffic across both pods. A PodDisruptionBudget "
      "keeps at least one pod running during upgrades. An HPA scales on sustained CPU load; its ceiling is 2 on the "
      "laptop and can be raised with one Terraform variable on a larger host."),
@@ -473,7 +477,9 @@ bullets([
     ("Passenger data. ", "response-transformer-advanced, attached to the travel-partners consumer group, removes "
      "passport and phone numbers from booking responses for every partner. The assistant drops passenger data "
      "before calling the LLM, and AI Prompt Guard rejects prompts containing passport-like numbers."),
-    ("No direct exposure. ", "Services are ClusterIP only. The only entry point is the Kong LoadBalancer, and only "
+    ("No direct exposure. ", "Services and Kong are ClusterIP only. The only entry point is the NGINX edge "
+     "LoadBalancer, which caps requests and connections per client IP and limits request size before Kong. Kong "
+     "trusts X-Forwarded-For only from inside the cluster, so its IP limits and logs see the real caller. Only "
      "Kong can reach Gemini. A global response-transformer hides the backend technology (Server header) and adds "
      "security headers."),
     ("No secrets in logs. ", "The global file-log plugin removes Authorization and cookie headers before writing "

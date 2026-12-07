@@ -56,14 +56,20 @@ resource "helm_release" "kong" {
       nginx_worker_processes        = "1"
       # The prometheus plugin and readiness probes use the status listener.
       status_listen = "0.0.0.0:8100"
+      # NGINX (nginx.tf) sits in front: take the client IP from X-Forwarded-For when the
+      # request comes from inside the cluster, so IP limits and logs see the real caller.
+      trusted_ips       = "10.0.0.0/8"
+      real_ip_header    = "X-Forwarded-For"
+      real_ip_recursive = "on"
     }
 
     admin             = { enabled = false }
     manager           = { enabled = false }
     ingressController = { enabled = false, installCRDs = false }
 
+    # Inside the cluster only: NGINX (nginx.tf) is the public entry point on localhost:80.
     proxy = {
-      type = "LoadBalancer"
+      type = "ClusterIP"
       http = { enabled = true, servicePort = 80, containerPort = 8000 }
       tls  = { enabled = true, servicePort = 443, containerPort = 8443 }
     }

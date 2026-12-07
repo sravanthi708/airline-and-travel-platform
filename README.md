@@ -52,7 +52,7 @@ runner on the POC laptop: images, Terraform (`terraform/konnect`, `terraform/pla
 
 | What | Where |
 |---|---|
-| API gateway (Kong) | http://localhost |
+| API gateway (NGINX edge → Kong) | http://localhost |
 | Assistant chat page | http://localhost/assistant |
 | Keycloak (tokens) | http://localhost:8180 |
 | Grafana (read-only without login) | http://localhost:3000 |

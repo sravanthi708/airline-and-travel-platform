@@ -86,10 +86,13 @@ def architecture():
     zone(ax, 19, 1, 62, 49, "", INK, dashed=True)
     ax.text(20, 1.9, "Docker Desktop Kubernetes (kubeadm, single node)", color=INK, fontsize=9.5,
             fontweight="bold", va="center")
-    zone(ax, 21, 20, 26, 27, "namespace: kong", KONG)
-    box(ax, 23, 35, 22, 7.5, "Kong Gateway DP #1", "Enterprise plugins · AI Gateway", color=KONG, fill="#e9f5f2")
-    box(ax, 23, 25.5, 22, 7.5, "Kong Gateway DP #2", "Mocking plugin serves /loyalty", color=KONG, fill="#e9f5f2")
-    ax.text(22.5, 22.3, "LoadBalancer → localhost:80/443\nPDB · HPA (2 pods on the laptop)", fontsize=6.4, color=MUTED, va="center")
+    zone(ax, 20.5, 20, 9, 27, "ns: edge", INK)
+    box(ax, 21.5, 29, 7, 10, "NGINX", "reverse proxy\n× 2 pods\nlocalhost:80", color=INK, fill="#f1f3f5", size=7.4)
+    ax.text(25, 23.6, "IP rate cap\nbody limit\nX-Forwarded-For", fontsize=5.8, color=MUTED, ha="center", va="center")
+    zone(ax, 30.5, 20, 16.5, 27, "namespace: kong", KONG)
+    box(ax, 31.5, 35, 14.5, 7.5, "Kong DP #1", "plugins · AI Gateway", color=KONG, fill="#e9f5f2", size=7.8)
+    box(ax, 31.5, 25.5, 14.5, 7.5, "Kong DP #2", "mocks /loyalty", color=KONG, fill="#e9f5f2", size=7.8)
+    ax.text(38.75, 34, "ClusterIP behind NGINX · PDB · HPA", fontsize=5.8, color=MUTED, ha="center", va="center")
 
     zone(ax, 21, 4, 26, 14, "namespaces: kong (state), keycloak", KONG)
     box(ax, 22.5, 5.5, 11.5, 7.5, "Redis Stack", "rate limits · proxy cache\nsemantic cache", color=KONG, size=7.6)
@@ -114,18 +117,20 @@ def architecture():
     box(ax, 85.5, 14, 12.5, 9, "Self-hosted\nrunner", "on the laptop\n(CD: terraform, decK)", color=EXT, size=7.6)
 
     # Flows
-    arrow(ax, (14, 43), (23, 38.5), "HTTP + JWT", color=KONG)
-    arrow(ax, (14, 34), (23, 32), color=KONG)
-    arrow(ax, (14, 25), (23, 28), color=KONG)
-    arrow(ax, (45, 33), (54, 33), "routes", color=APP)
-    arrow(ax, (36, 42.5), (28, 54.5), "mTLS sync + telemetry", color=CLOUD, both=True, dy=0, label_pos=0.75)
-    path(ax, [(45, 40), (49.5, 40), (49.5, 48.6), (82.5, 48.6), (82.5, 53.5), (85.5, 53.5)],
+    arrow(ax, (14, 43), (21.5, 37), "HTTP + JWT", color=KONG)
+    arrow(ax, (14, 34), (21.5, 34), color=KONG)
+    arrow(ax, (14, 25), (21.5, 31), color=KONG)
+    arrow(ax, (28.5, 36), (31.5, 38.5), color=KONG)
+    arrow(ax, (28.5, 32), (31.5, 29.5), color=KONG)
+    arrow(ax, (46, 33), (54, 33), "routes", color=APP)
+    arrow(ax, (38.75, 42.5), (32.5, 54.5), "mTLS sync + telemetry", color=CLOUD, both=True, dy=0, label_pos=0.75)
+    path(ax, [(46, 40), (49.5, 40), (49.5, 48.6), (82.5, 48.6), (82.5, 53.5), (85.5, 53.5)],
          "AI Proxy → Gemini (API key held by Kong)", color=KONG, label_at=(66, 48.6))
-    arrow(ax, (28, 25.5), (28, 13), "state", color=KONG, both=True, dy=0, label_pos=0.45)
+    arrow(ax, (33, 25.5), (33, 13), "state", color=KONG, both=True, dy=0, label_pos=0.45)
     arrow(ax, (40, 25.5), (40, 13), "JWKS", color=KONG, dy=0, label_pos=0.45)
     path(ax, [(8, 14), (8, 4.6), (40.25, 4.6), (40.25, 5.5)], "get JWT (client credentials)", color=EXT,
          label_at=(13, 4.6))
-    path(ax, [(45, 27), (49, 27), (49, 18.9), (74.25, 18.9), (74.25, 13)],
+    path(ax, [(46, 27), (49, 27), (49, 18.9), (74.25, 18.9), (74.25, 13)],
          "metrics scrape · logs (Alloy)", color=OBS, both=True, label_at=(60, 18.9))
     path(ax, [(85.5, 36), (83.3, 36), (83.3, 60), (81, 60)],
          "decK\nsync", color=CLOUD, label_at=(83.3, 42))
