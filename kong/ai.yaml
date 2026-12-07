@@ -11,6 +11,8 @@ x-redis: &redis
   port: 6379
 
 x-gemini-auth: &gemini_auth
+  # Gemini's documented auth: ?key= on the upstream URL. That URL appears in Kong's log
+  # fields, so the global file-log plugin masks it (kong/plugins.yaml).
   param_location: query
   param_name: key
   # Konnect Config Store secret, created by terraform/konnect.

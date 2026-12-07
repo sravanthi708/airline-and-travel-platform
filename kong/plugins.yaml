@@ -43,6 +43,9 @@ add-plugins:
             request.headers.authorization: "return nil"
             request.headers.cookie: "return nil"
             response.headers.set-cookie: "return nil"
+            # The Gemini key travels as ?key= on the upstream URL: never log it.
+            upstream_uri: "local u = ngx.var.upstream_uri return u and (string.gsub(u, '([?&]key=)[^&]*', '%1REDACTED'))"
+            ai.proxy.tried_targets: "return nil"
       # Hide the backend technology and add standard security headers on every API.
       - name: response-transformer
         config:

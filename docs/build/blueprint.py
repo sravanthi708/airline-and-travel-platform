@@ -477,7 +477,10 @@ bullets([
      "Kong can reach Gemini. A global response-transformer hides the backend technology (Server header) and adds "
      "security headers."),
     ("No secrets in logs. ", "The global file-log plugin removes Authorization and cookie headers before writing "
-     "each JSON log line; AI logging records tokens and model but never prompt or answer text."),
+     "each JSON log line; AI logging records tokens and model but never prompt or answer text. Gemini "
+     "authenticates with ?key= on the upstream URL, so the same plugin masks key= in upstream_uri and drops "
+     "ai.proxy.tried_targets (which also holds that URL). Found and fixed during the build; the old logs were "
+     "purged and the key rotated."),
     ("Tested, not assumed. ", "Running the Postman collection found that check-in returned a boarding pass for a "
      "wrong last name once a booking was checked in. The service now checks the name on every call, with a unit "
      "test and a smoke check."),
@@ -629,7 +632,7 @@ h1("15. Risks and mitigations")
 table(["#", "Risk", "Impact", "Mitigation"], [
     ["R1", "The Konnect trial ends (about 13 December 2026)", "Control plane deactivated; data planes lose their configuration", "Demo before then; everything is code, so a new organisation can be rebuilt by the pipeline in minutes"],
     ["R2", "Laptop memory (7.7 GB) — occurred during the build", "Windows paged out the Docker VM; probes timed out and pods restarted", "Kong capped at 2 replicas, Prometheus scrapes Kong only, tolerant probes; close browsers and other apps before the demo"],
-    ["R3", "Gemini free-tier limits", "429 errors from Gemini during the demo", "Kong token limits, semantic cache, assistant falls back to facts"],
+    ["R3", "Gemini free-tier limits", "429 errors from Gemini during the demo", "Occurred: quota used up during the build. Kong token limits, semantic cache, assistant falls back to facts; the smoke test skips (not fails) LLM checks on Google's quota error. Use a fresh key or a paid tier for the demo"],
     ["R4", "Local cluster cannot be reached from GitHub-hosted runners", "Deploy job cannot run", "Self-hosted runner on the laptop"],
     ["R5", "A secret leaks into Git or chat", "Account misuse", "Secrets only in environment variables, GitHub secrets and the Konnect Config Store; rotate if exposed"],
 ], [0.9, 4.6, 4.8, 6.7], size=8.5)
