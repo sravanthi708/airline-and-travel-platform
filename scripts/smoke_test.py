@@ -94,8 +94,11 @@ def main():
     check("assistant answers with the LLM", first["source"] == "llm", first.get("model") or first.get("error", ""))
     check("repeat question served from semantic cache", again.get("cache") == "Hit", f"{first.get('cache')} → {again.get('cache')}")
     other = ask(q, "DEF456")
-    check("other booking is not served from the cache", other.get("cache") != "Hit" and "James" in other["reply"],
-          other.get("cache") or "")
+    # Same question, different booking: the answer must be about James (DEF456), never
+    # Priya's cached answer for GHI012. It may itself be a cache hit from an earlier run.
+    check("other booking never gets another passenger's cached answer",
+          other["source"] == "llm" and "James" in other["reply"] and "Priya" not in other["reply"],
+          f"cache {other.get('cache')}")
 
     print(f"\n{sum(results)}/{len(results)} checks passed")
     sys.exit(0 if all(results) else 1)

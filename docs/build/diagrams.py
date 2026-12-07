@@ -71,14 +71,14 @@ def architecture():
     # Consumers
     zone(ax, 0.5, 14, 15, 36, "Consumers", EXT)
     box(ax, 2, 40, 12, 6, "Mobile app", "Keycloak client")
-    box(ax, 2, 31, 12, 6, "Travel partner", "Dev Portal app")
+    box(ax, 2, 31, 12, 6, "Travel partner", "Dev Portal + onboarding")
     box(ax, 2, 22, 12, 6, "Ops / customer", "Assistant chat page")
     ax.text(8, 16.5, "Mock clients:\ncurl, Insomnia, browser", fontsize=6.8, color=MUTED, ha="center")
 
     # Konnect SaaS
     zone(ax, 19, 53, 62, 12, "Kong Konnect (SaaS, US region)", CLOUD)
     for i, (t, s) in enumerate([("Control plane", "airline-poc"), ("Config Store", "vault: Gemini key"),
-                                ("Dev Portal", "partner onboarding"), ("Service Catalog", "all 5 APIs"),
+                                ("Dev Portal", "partner onboarding"), ("Service Catalog", "6 services"),
                                 ("Analytics", "API + AI usage")]):
         box(ax, 20.5 + i * 12, 54.5, 11, 6.5, t, s, color=CLOUD)
 
@@ -89,7 +89,7 @@ def architecture():
     zone(ax, 21, 20, 26, 27, "namespace: kong", KONG)
     box(ax, 23, 35, 22, 7.5, "Kong Gateway DP #1", "Enterprise plugins · AI Gateway", color=KONG, fill="#e9f5f2")
     box(ax, 23, 25.5, 22, 7.5, "Kong Gateway DP #2", "Mocking plugin serves /loyalty", color=KONG, fill="#e9f5f2")
-    ax.text(22.5, 22.3, "LoadBalancer → localhost:80/443\nPDB · HPA (2–3 pods)", fontsize=6.4, color=MUTED, va="center")
+    ax.text(22.5, 22.3, "LoadBalancer → localhost:80/443\nPDB · HPA (2 pods on the laptop)", fontsize=6.4, color=MUTED, va="center")
 
     zone(ax, 21, 4, 26, 14, "namespaces: kong (state), keycloak", KONG)
     box(ax, 22.5, 5.5, 11.5, 7.5, "Redis Stack", "rate limits · proxy cache\nsemantic cache", color=KONG, size=7.6)
@@ -114,7 +114,7 @@ def architecture():
     box(ax, 85.5, 14, 12.5, 9, "Self-hosted\nrunner", "on the laptop\n(CD: terraform, decK)", color=EXT, size=7.6)
 
     # Flows
-    arrow(ax, (14, 43), (23, 38.5), "HTTPS + token", color=KONG)
+    arrow(ax, (14, 43), (23, 38.5), "HTTP + JWT", color=KONG)
     arrow(ax, (14, 34), (23, 32), color=KONG)
     arrow(ax, (14, 25), (23, 28), color=KONG)
     arrow(ax, (45, 33), (54, 33), "routes", color=APP)
@@ -140,10 +140,10 @@ def cicd():
     fig, ax = canvas(11, 3.6, 100, 32)
     stages = [
         ("Developer", "git push / PR", EXT),
-        ("CI · GitHub-hosted", "pytest · export OpenAPI\nlint (Spectral) · openapi2kong\nadd plugins · deck diff", CLOUD),
-        ("CD · self-hosted runner", "docker build images\nterraform apply\n(Kong DP + workloads)", KONG),
-        ("Config deploy", "deck gateway sync\n→ Konnect airline-poc\nportal + catalog publish", KONG),
-        ("Verify", "smoke tests via Kong\nGrafana check", OBS),
+        ("CI · GitHub-hosted", "pytest · OpenAPI drift check\nlint · openapi2kong · plugins\nterraform validate · deck diff", CLOUD),
+        ("CD · self-hosted runner", "docker build (tag = SHA)\nterraform: Konnect, vault,\nKong DP, workloads, monitoring", KONG),
+        ("Config deploy", "deck gateway sync\n→ Konnect airline-poc\nterraform: portal + catalog", KONG),
+        ("Verify", "smoke test via Kong\n22 end-to-end checks", OBS),
     ]
     w, gap = 17, 3
     for i, (t, s, c) in enumerate(stages):
@@ -161,12 +161,12 @@ def cicd():
 
 def ai_flow():
     fig, ax = canvas(11, 4.3, 100, 38)
-    box(ax, 1, 22, 12, 10, "Assistant", "builds context\nfrom airline APIs\ndrops PII", color=APP)
-    zone(ax, 16, 1.5, 66, 34.5, "Kong AI Gateway · route /ai/disruption", KONG)
-    chain = [("1  Key auth", "consumer = app"), ("2  AI Prompt Guard", "block injection"),
-             ("3  AI Sanitizer", "mask names, passports"), ("4  AI Prompt\nDecorator", "airline system prompt"),
-             ("5  AI Semantic Cache", "hit → reply, no LLM"), ("6  AI Rate Limiting", "token budget / consumer"),
-             ("7  Log + metrics", "tokens, cost, latency"), ("8  AI Proxy Advanced", "Gemini; key from vault")]
+    box(ax, 1, 22, 12, 10, "Assistant", "facts from APIs\ndrops PII\nKeycloak token", color=APP)
+    zone(ax, 16, 1.5, 66, 34.5, "Kong AI Gateway · route /ai/disruption/chat", KONG)
+    chain = [("1  OpenID Connect", "assistant-service\nscope ai"), ("2  AI Prompt Guard", "injection, passport nos."),
+             ("3  AI Prompt\nDecorator", "airline policy prompt"), ("4  AI Semantic Cache", "Redis vectors\nhit → no LLM call"),
+             ("5  AI Rate Limiting", "20k tokens / h\nper consumer"), ("6  Log + metrics", "tokens, model, cache\nno prompt text"),
+             ("7  Konnect vault", "Gemini key\n{vault://…}"), ("8  AI Proxy Advanced", "3.5 Flash, fails over\nto 3.5 Flash-Lite")]
     for i, (t, s) in enumerate(chain):
         col, row = i % 4, i // 4
         x, y = 18 + col * 16, 22 - row * 15
@@ -174,7 +174,7 @@ def ai_flow():
         if col:
             arrow(ax, (x - 1.5, y + 5), (x, y + 5), color=KONG)
     path(ax, [(73.25, 22), (73.25, 19.5), (25.25, 19.5), (25.25, 17)], color=KONG)
-    box(ax, 86, 7, 13, 10, "Google Gemini", "gemini flash\n(free tier)", color=EXT)
+    box(ax, 86, 7, 13, 10, "Google Gemini", "gemini-3.5-flash\n(free tier)", color=EXT)
     arrow(ax, (13, 27), (18, 27), color=APP)
     arrow(ax, (80.5, 12), (86, 12), color=KONG, both=True)
     ax.text(18, 3.6, "Blocked prompt → 400 · over budget → 429 · the assistant then answers from airline facts alone.",

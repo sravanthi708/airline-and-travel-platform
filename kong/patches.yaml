@@ -10,3 +10,13 @@ patches:
         paths: ["~/assistant$"]
         methods: [GET]
         strip_path: false
+
+  # Allow CORS preflight (OPTIONS) on the API routes, so the Dev Portal's "Try it"
+  # console can call them from the browser. The cors plugin answers preflights
+  # before authentication; real calls still need a token.
+  - selectors:
+      - "$..services[?(@.name=='skylink-flight-search-api')].routes[*].methods"
+      - "$..services[?(@.name=='skylink-bookings-api')].routes[*].methods"
+      - "$..services[?(@.name=='skylink-check-in-api')].routes[*].methods"
+      - "$..services[?(@.name=='skylink-loyalty-api')].routes[*].methods"
+    values: [OPTIONS]

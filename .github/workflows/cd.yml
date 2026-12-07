@@ -3,6 +3,7 @@
 #   1. build the service images (tag = commit SHA)
 #   2. Terraform: Konnect control plane + vault, then the data plane and services
 #   3. decK: OpenAPI-generated services, routes and plugins -> Konnect
+#      then Terraform: Dev Portal (APIs published from the same specs) + Service Catalog
 #   4. end-to-end smoke test through Kong
 name: CD
 
@@ -73,6 +74,13 @@ jobs:
           .\.venv\Scripts\python scripts\build_kong_config.py
           if ($LASTEXITCODE) { exit 1 }
           deck gateway sync build/kong.yaml --select-tag skylink-poc
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: Terraform - Dev Portal and Service Catalog
+        run: |
+          terraform -chdir=terraform/portal init -input=false "-backend-config=path=$env:STATE_DIR/portal.tfstate"
+          if ($LASTEXITCODE) { exit 1 }
+          terraform -chdir=terraform/portal apply -auto-approve -input=false
           if ($LASTEXITCODE) { exit 1 }
 
       - name: Wait for rollout

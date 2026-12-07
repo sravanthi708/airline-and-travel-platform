@@ -66,7 +66,8 @@ resource "kubernetes_deployment_v1" "svc" {
               path = "/health"
               port = 8000
             }
-            period_seconds = 10
+            period_seconds  = 10
+            timeout_seconds = 3
           }
           liveness_probe {
             http_get {
@@ -75,6 +76,8 @@ resource "kubernetes_deployment_v1" "svc" {
             }
             initial_delay_seconds = 10
             period_seconds        = 20
+            timeout_seconds       = 5
+            failure_threshold     = 5
           }
         }
       }

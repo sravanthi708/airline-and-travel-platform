@@ -70,6 +70,28 @@ resource "helm_release" "kong" {
 
     status = { enabled = true, http = { enabled = true, containerPort = 8100 } }
 
+    # Tolerate short stalls (laptop under memory pressure) instead of restarting Kong.
+    livenessProbe = {
+      httpGet             = { path = "/status", port = "status", scheme = "HTTP" }
+      initialDelaySeconds = 30
+      periodSeconds       = 15
+      timeoutSeconds      = 10
+      failureThreshold    = 6
+    }
+    readinessProbe = {
+      httpGet          = { path = "/status/ready", port = "status", scheme = "HTTP" }
+      periodSeconds    = 10
+      timeoutSeconds   = 5
+      failureThreshold = 3
+    }
+
+    # Prometheus (terraform/platform/monitoring.tf) scrapes the prometheus plugin here.
+    podAnnotations = {
+      "prometheus.io/scrape" = "true"
+      "prometheus.io/port"   = "8100"
+      "prometheus.io/path"   = "/metrics"
+    }
+
     resources = {
       requests = { cpu = "100m", memory = "256Mi" }
       limits   = { memory = "512Mi" }
@@ -80,7 +102,11 @@ resource "helm_release" "kong" {
     autoscaling = {
       enabled     = true
       minReplicas = 2
-      maxReplicas = 3
+      maxReplicas = var.kong_max_replicas
+      # Scale up only on sustained load, not on start-up spikes.
+      behavior = {
+        scaleUp = { stabilizationWindowSeconds = 180 }
+      }
       metrics = [{
         type     = "Resource"
         resource = { name = "cpu", target = { type = "Utilization", averageUtilization = 70 } }

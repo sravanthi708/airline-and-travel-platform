@@ -21,6 +21,28 @@ add-plugins:
           bandwidth_metrics: true
           upstream_health_metrics: true
           ai_metrics: true
+      # Browser access from the Dev Portal's "Try it" console (terraform/portal output
+      # portal_url). private_network answers Chrome's local-network preflight for localhost.
+      - name: cors
+        config:
+          origins: ["https://4b2f6018bd41.us.kongportals.com"]
+          methods: [GET, POST, OPTIONS]
+          headers: [Authorization, Content-Type, X-Correlation-ID]
+          exposed_headers: [X-Correlation-ID, X-Cache-Status, X-Service-Version, X-RateLimit-Limit-minute, X-RateLimit-Remaining-minute]
+          credentials: false
+          max_age: 600
+          private_network: true
+      # One JSON line per call on stdout (consumer, route, status, latencies, correlation
+      # id, and AI tokens/model/cache for the AI route). Alloy ships it to Loki.
+      # Tokens and cookies are removed before the line is written.
+      - name: file-log
+        config:
+          path: /dev/stdout
+          reopen: false
+          custom_fields_by_lua:
+            request.headers.authorization: "return nil"
+            request.headers.cookie: "return nil"
+            response.headers.set-cookie: "return nil"
       # Hide the backend technology and add standard security headers on every API.
       - name: response-transformer
         config:

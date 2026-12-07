@@ -32,6 +32,12 @@ variable "image_tag" {
   default     = "0.2.2"
 }
 
+variable "kong_max_replicas" {
+  description = "HPA ceiling for Kong. 2 fits an 8 GB laptop; use 3+ on a bigger machine."
+  type        = number
+  default     = 2
+}
+
 variable "kong_image_tag" {
   type    = string
   default = "3.13"

@@ -18,24 +18,6 @@ consumers:
             host: redis.kong.svc.cluster.local
             port: 6379
 
-  - username: travel-partner
-    custom_id: keycloak:travel-partner
-    plugins:
-      - name: rate-limiting-advanced
-        config:
-          <<: *limits
-          limit: [100]
-      # Partners never see passport or phone numbers.
-      - name: response-transformer-advanced
-        service: skylink-bookings-api
-        config:
-          # Treat "passenger.passport_number" as a path into nested JSON.
-          dots_in_keys: false
-          remove:
-            json:
-              - passenger.passport_number
-              - passenger.phone
-
   - username: ops-agent
     custom_id: keycloak:ops-agent
     plugins:
@@ -43,3 +25,32 @@ consumers:
         config:
           <<: *limits
           limit: [300]
+
+  # Sample partner. New partners are added to the same group by
+  # scripts/onboard_partner.py (or the "Onboard partner" GitHub workflow).
+  - username: travel-partner
+    custom_id: keycloak:travel-partner
+    groups:
+      - name: travel-partners
+
+# Every partner gets the same rules through its group.
+consumer_groups:
+  - name: travel-partners
+    plugins:
+      - name: rate-limiting-advanced
+        config:
+          <<: *limits
+          limit: [100]
+
+plugins:
+  # Partners never see passport or phone numbers.
+  - name: response-transformer-advanced
+    consumer_group: travel-partners
+    service: skylink-bookings-api
+    config:
+      # Treat "passenger.passport_number" as a path into nested JSON.
+      dots_in_keys: false
+      remove:
+        json:
+          - passenger.passport_number
+          - passenger.phone

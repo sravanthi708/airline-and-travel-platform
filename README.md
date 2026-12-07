@@ -43,3 +43,28 @@ docker compose exec ollama ollama pull llama3.2:1b  # first time only
 | Assistant chat page | http://localhost:8004/assistant |
 
 After changing an API, regenerate the specs: `.\.venv\Scripts\python scripts\export_openapi.py`
+
+## Through Kong (the POC)
+
+Everything is deployed by GitHub Actions (`.github/workflows/cd.yml`) on a self-hosted
+runner on the POC laptop: images, Terraform (`terraform/konnect`, `terraform/platform`,
+`terraform/portal`), decK sync of the OpenAPI-generated config, then `scripts/smoke_test.py`.
+
+| What | Where |
+|---|---|
+| API gateway (Kong) | http://localhost |
+| Assistant chat page | http://localhost/assistant |
+| Keycloak (tokens) | http://localhost:8180 |
+| Grafana (read-only without login) | http://localhost:3000 |
+| Prometheus | http://localhost:9090 |
+| Dev Portal | https://4b2f6018bd41.us.kongportals.com |
+
+```powershell
+.\.venv\Scripts\python scripts\get_token.py mobile-app        # Keycloak access token
+.\.venv\Scripts\python scripts\smoke_test.py                  # 22 end-to-end checks
+.\.venv\Scripts\python scripts\make_postman.py                # Postman collection + local environment
+.\.venv\Scripts\python scripts\onboard_partner.py acme-travel # onboard a partner (or --offboard)
+```
+
+Terraform state and the data plane certificate live outside the repo in `C:\skylink-poc-state`.
+The design is described in `docs/SkyLink-Kong-POC-Blueprint.docx`.

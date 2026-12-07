@@ -127,13 +127,9 @@ services:
               logging:
                 log_statistics: true
                 log_payloads: false
-
-      # 7. One JSON log line per AI call (consumer, model, tokens, cost, cache, latency).
-      #    Prompts and answers are not logged (log_payloads: false). Collected by Alloy/Loki.
-      - name: file-log
-        config:
-          path: /dev/stdout
-          reopen: false
+      # Logging: the global file-log plugin (kong/plugins.yaml) writes one JSON line per
+      # AI call with consumer, model, tokens, cache status and latency. Prompts and
+      # answers are not logged (log_payloads: false).
 
 consumers:
   - username: assistant-service

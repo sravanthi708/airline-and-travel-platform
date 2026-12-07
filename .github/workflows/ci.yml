@@ -74,7 +74,7 @@ jobs:
         run: terraform fmt -check -recursive terraform
       - name: Validate
         run: |
-          for m in konnect platform; do
+          for m in konnect platform portal; do
             terraform -chdir=terraform/$m init -backend=false -input=false
             terraform -chdir=terraform/$m validate
           done

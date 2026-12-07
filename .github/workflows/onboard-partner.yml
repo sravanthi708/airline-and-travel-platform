@@ -1,0 +1,39 @@
+# Partner onboarding, run by an administrator after approving the partner's Dev Portal
+# sign-up in Konnect. Runs on the POC laptop (it needs Keycloak and kubectl).
+# The client secret is written to C:/skylink-poc-state/partners/<partner>.json on the
+# runner, never to the workflow log.
+name: Onboard partner
+
+on:
+  workflow_dispatch:
+    inputs:
+      partner:
+        description: "Partner id (lowercase, e.g. acme-travel)"
+        required: true
+      action:
+        description: "onboard or offboard"
+        type: choice
+        options: [onboard, offboard]
+        default: onboard
+
+permissions:
+  contents: read
+
+jobs:
+  onboard:
+    runs-on: [self-hosted, windows, skylink-poc]
+    environment: poc
+    env:
+      KONNECT_TOKEN: ${{ secrets.KONNECT_TOKEN }}
+      PARTNER: ${{ inputs.partner }}
+      ACTION: ${{ inputs.action }}
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+      - name: ${{ inputs.action }} partner
+        run: |
+          if ($env:ACTION -eq "offboard") { python scripts\onboard_partner.py $env:PARTNER --offboard }
+          else { python scripts\onboard_partner.py $env:PARTNER }
+          if ($LASTEXITCODE) { exit 1 }
