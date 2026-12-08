@@ -1,0 +1,144 @@
+# Deploy one version of the POC to the laptop (Docker Desktop Kubernetes + Konnect).
+# Shared by CD (a new commit) and Rollback (an earlier commit), so both run exactly the
+# same steps. The job uses the 'poc' environment, which has a required reviewer: nothing
+# is deployed until someone approves it in GitHub.
+#   1. build the service images (tag = first 8 characters of the commit SHA)
+#   2. Terraform: Konnect control plane + vault, then the data plane and services
+#   3. decK: OpenAPI-generated services, routes and plugins -> Konnect
+#      then Terraform: Dev Portal (APIs published from the same specs) + Service Catalog
+#   4. end-to-end smoke test through Kong
+name: Deploy
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit to deploy
+        type: string
+        required: true
+      kind:
+        description: deploy or rollback (shown in the summary)
+        type: string
+        default: deploy
+      freeze_check:
+        description: Stop if an API is in maintenance (API Ops change freeze)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: [self-hosted, windows, skylink-poc]
+    environment: poc
+    # One deploy or rollback at a time; a new one waits for the running one.
+    concurrency:
+      group: deploy-poc
+      cancel-in-progress: false
+    env:
+      STATE_DIR: C:/skylink-poc-state
+      TF_IN_AUTOMATION: "1"
+      TF_VAR_konnect_token: ${{ secrets.KONNECT_TOKEN }}
+      TF_VAR_gemini_api_key: ${{ secrets.GEMINI_API_KEY }}
+      DECK_KONNECT_TOKEN: ${{ secrets.KONNECT_TOKEN }}
+      DECK_KONNECT_ADDR: https://us.api.konghq.com
+      DECK_KONNECT_CONTROL_PLANE_NAME: airline-poc
+      KONNECT_TOKEN: ${{ secrets.KONNECT_TOKEN }}
+      DEPLOY_REF: ${{ inputs.ref }}
+      DEPLOY_KIND: ${{ inputs.kind }}
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Record version running before this deploy
+        run: |
+          $img = kubectl get deploy flight-search -n airline -o jsonpath='{.spec.template.spec.containers[0].image}' 2>$null
+          $before = if ($img) { $img.Split(":")[-1] } else { "none" }
+          "BEFORE_TAG=$before" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+
+      # API Ops: no deploys while an API is in maintenance (turn it off with the API Ops workflow).
+      # A rollback skips this: it is the emergency fix.
+      - name: Change freeze check
+        if: inputs.freeze_check
+        run: |
+          python scripts\api_ops.py status --freeze
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: Tools
+        run: |
+          $ErrorActionPreference = "Stop"
+          python --version; terraform version; deck version; kubectl version --client; docker version --format "{{.Server.Version}}"
+          python -m venv .venv
+          .\.venv\Scripts\python -m pip install --quiet -r requirements-dev.txt
+
+      - name: Build images
+        run: |
+          $tag = $env:DEPLOY_REF.Substring(0, 8)
+          "IMAGE_TAG=$tag" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          .\scripts\build-images.ps1 -Tag $tag
+
+      - name: Terraform - Konnect (control plane, vault, DP certificate)
+        run: |
+          terraform -chdir=terraform/konnect init -input=false "-backend-config=path=$env:STATE_DIR/konnect.tfstate"
+          if ($LASTEXITCODE) { exit 1 }
+          terraform -chdir=terraform/konnect apply -auto-approve -input=false
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: Terraform - platform (Kong data plane, Redis, Keycloak, services)
+        run: |
+          terraform -chdir=terraform/platform init -input=false "-backend-config=path=$env:STATE_DIR/platform.tfstate"
+          if ($LASTEXITCODE) { exit 1 }
+          terraform -chdir=terraform/platform apply -auto-approve -input=false "-var=image_tag=$env:IMAGE_TAG"
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: decK - OpenAPI to Konnect services, routes and plugins
+        run: |
+          .\.venv\Scripts\python scripts\build_kong_config.py
+          if ($LASTEXITCODE) { exit 1 }
+          deck gateway sync build/kong.yaml --select-tag skylink-poc
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: Terraform - Dev Portal and Service Catalog
+        run: |
+          terraform -chdir=terraform/portal init -input=false "-backend-config=path=$env:STATE_DIR/portal.tfstate"
+          if ($LASTEXITCODE) { exit 1 }
+          terraform -chdir=terraform/portal apply -auto-approve -input=false
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: Wait for rollout
+        run: |
+          foreach ($d in "flight-search","bookings-v1","bookings-v2","checkin","assistant") {
+            kubectl rollout status "deploy/$d" -n airline --timeout=180s
+            if ($LASTEXITCODE) { exit 1 }
+          }
+          Start-Sleep -Seconds 15   # data planes pick up the new Konnect config
+
+      - name: Smoke test through Kong
+        run: |
+          .\.venv\Scripts\python scripts\smoke_test.py
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: Release record
+        if: always()
+        run: |
+          $result = if ("${{ job.status }}" -eq "success") { "SUCCESS" } else { "FAILED" }
+          $advice = if ($result -eq "FAILED") { "**Next step:** run the **Rollback** workflow (leave the version empty to go back to $env:BEFORE_TAG)." } else { "" }
+          $now = (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm 'UTC'")
+          @"
+          ## $($env:DEPLOY_KIND.ToUpper()) $result
+
+          | | |
+          |---|---|
+          | Version deployed | ``$($env:DEPLOY_REF.Substring(0, 8))`` |
+          | Version before | ``$env:BEFORE_TAG`` |
+          | Started by | ${{ github.actor }} (approval recorded on environment ``poc``) |
+          | Run | ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }} |
+          | Finished | $now |
+
+          $advice
+          "@ | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY

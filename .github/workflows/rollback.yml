@@ -1,0 +1,56 @@
+# Rollback: redeploy an earlier good version (one CD deployed successfully).
+#   1. plan    - picks the version (empty input = the one before what is running now)
+#                and shows it in the run summary
+#   2. deploy  - waits for approval (environment 'poc'), then runs the same steps as CD
+#                (deploy.yml) on that commit: images, Terraform, decK, Dev Portal, smoke test.
+# Code, gateway config and portal all go back together, because they come from one commit.
+# The API Ops change freeze is skipped: a rollback is the emergency fix.
+name: Rollback
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Commit to go back to (7+ characters). Empty = previous good version"
+        type: string
+        default: ""
+      reason:
+        description: Why (shown in the run summary)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+run-name: "Rollback to ${{ inputs.version || 'previous version' }}: ${{ inputs.reason }}"
+
+jobs:
+  plan:
+    runs-on: [self-hosted, windows, skylink-poc]
+    outputs:
+      sha: ${{ steps.pick.outputs.sha }}
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pick the version to roll back to
+        id: pick
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          REASON: ${{ inputs.reason }}
+        run: |
+          python scripts\rollback_target.py --version "$env:VERSION"
+          if ($LASTEXITCODE) { exit 1 }
+          "**Reason:** $env:REASON  `n**Requested by:** ${{ github.actor }}" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+
+  deploy:
+    needs: plan
+    uses: ./.github/workflows/deploy.yml
+    secrets: inherit
+    with:
+      ref: ${{ needs.plan.outputs.sha }}
+      kind: rollback
+      freeze_check: false

@@ -50,6 +50,13 @@ Everything is deployed by GitHub Actions (`.github/workflows/cd.yml`) on a self-
 runner on the POC laptop: images, Terraform (`terraform/konnect`, `terraform/platform`,
 `terraform/portal`), decK sync of the OpenAPI-generated config, then `scripts/smoke_test.py`.
 
+**Approval:** after CI passes, the deploy waits for a reviewer (environment `poc`): open the run →
+Review deployments → Approve and deploy. The steps are in `deploy.yml`, shared by CD and Rollback.
+
+**Rollback:** Actions → **Rollback** → Run workflow. Leave the version empty to go back to the
+previous good version (or give a commit SHA that CD deployed successfully), enter a reason, then
+approve. The same deploy steps run on that commit, including the smoke test.
+
 | What | Where |
 |---|---|
 | API gateway (NGINX edge → Kong) | http://localhost |
@@ -64,6 +71,7 @@ runner on the POC laptop: images, Terraform (`terraform/konnect`, `terraform/pla
 ```powershell
 .\.venv\Scripts\python scripts\get_token.py mobile-app        # Keycloak access token
 .\.venv\Scripts\python scripts\smoke_test.py                  # 26 end-to-end checks
+.\.venv\Scripts\python scripts\rollback_target.py             # what a rollback would go back to (needs GITHUB_TOKEN, GITHUB_REPOSITORY)
 .\.venv\Scripts\python scripts\make_postman.py                # Postman collection + local environment
 .\.venv\Scripts\python scripts\onboard_partner.py acme-travel # onboard a partner (or --offboard)
 ```

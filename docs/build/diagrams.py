@@ -146,18 +146,19 @@ def cicd():
     stages = [
         ("Developer", "git push / PR", EXT),
         ("CI · GitHub-hosted", "pytest · OpenAPI drift check\nlint · openapi2kong · plugins\nterraform validate · deck diff", CLOUD),
-        ("CD · self-hosted runner", "docker build (tag = SHA)\nterraform: Konnect, vault,\nKong DP, workloads, monitoring", KONG),
-        ("Config deploy", "deck gateway sync\n→ Konnect airline-poc\nterraform: portal + catalog", KONG),
-        ("Verify", "smoke test via Kong\n22 end-to-end checks", OBS),
+        ("Approval", "environment poc\nrequired reviewer\nApprove / Reject", EXT),
+        ("CD · self-hosted", "freeze check\ndocker build (tag = SHA)\nterraform: Konnect, DP,\nworkloads, monitoring", KONG),
+        ("Config deploy", "deck gateway sync\n→ Konnect airline-poc\nterraform: portal\n+ catalog", KONG),
+        ("Verify", "smoke test via Kong\n26 end-to-end checks\nrelease record", OBS),
     ]
-    w, gap = 17, 3
+    w, gap = 14.2, 2.5
     for i, (t, s, c) in enumerate(stages):
         x = 1 + i * (w + gap)
-        box(ax, x, 12, w, 14, t, s, color=c, size=7.4)
+        box(ax, x, 12, w, 14, t, s, color=c, size=6.8)
         if i:
             arrow(ax, (x - gap, 19), (x, 19), color=MUTED)
-    ax.text(1, 7.5, "Pull request: stages 1–2 only (shows what would change).   Merge to main: all stages.",
-            fontsize=8, color=INK)
+    ax.text(1, 7.5, "Pull request: stages 1–2 only (shows what would change).   Merge to main: all stages.   "
+                    "Rollback: an earlier good commit, approval, stages 4–6.", fontsize=8, color=INK)
     ax.text(1, 3.5, "Secrets (KONNECT_TOKEN, GEMINI_API_KEY) live in GitHub Actions secrets and the Konnect Config Store; "
                     "never in the repo.", fontsize=8, color=MUTED)
     fig.savefig(OUT / "cicd.png", bbox_inches="tight", facecolor="white")

@@ -572,9 +572,12 @@ para("Grafana (http://localhost:3000, read-only without login) opens on the SkyL
 figure("cicd.png", "Figure 3. Pipeline from commit to running gateway.", heading="12. CI/CD pipeline")
 table(["Stage", "Runs on", "Steps"], [
     ["CI (every pull request and every deploy)", "GitHub-hosted runner", "pytest; fail if the OpenAPI specs drift from the code; lint the specs; openapi2kong, patch, add plugins, merge consumers and AI route; terraform fmt and validate (three stacks); deck gateway diff against Konnect"],
-    ["CD (push to main)", "Self-hosted runner on the laptop", "docker build the images tagged with the commit SHA; terraform apply konnect (control plane, certificate, vault) and platform (Kong data plane, Redis, Keycloak, services, monitoring); deck gateway sync; terraform apply portal (Dev Portal, API publications, Service Catalog)"],
-    ["Verify", "Self-hosted runner", "Smoke test through Kong: 22 checks covering auth, scopes, limits, cache, transformers, canary, mocking and the AI Gateway"],
-    ["Onboard partner (manual)", "Self-hosted runner", "workflow_dispatch: creates or removes a partner's Keycloak client and Kong consumer; the secret is written on the runner, never to the log"],
+    ["Approval", "GitHub (environment poc)", "The deploy job waits until a required reviewer approves it in GitHub. Nothing is deployed before."],
+    ["CD (push to main, after approval)", "Self-hosted runner on the laptop", "change-freeze check (API Ops); docker build the images tagged with the commit SHA; terraform apply konnect (control plane, certificate, vault) and platform (NGINX edge, Kong data plane, Redis, Keycloak, services, monitoring); deck gateway sync; terraform apply portal (Dev Portal, API publications, Service Catalog)"],
+    ["Verify", "Self-hosted runner", "Smoke test through Kong: 26 checks covering auth, mTLS, scopes, limits, cache, transformers, canary, mocking, portal apps and the AI Gateway; then a release record (version deployed, version before, result) in the run summary"],
+    ["Rollback (manual)", "Self-hosted runner", "workflow_dispatch: picks an earlier good version, waits for approval, then runs the same deploy steps on that commit (section 12.6)"],
+    ["Onboard partner (manual)", "Self-hosted runner", "workflow_dispatch, after approval: creates or removes a partner's Keycloak client and Kong consumer; the secret is written on the runner, never to the log"],
+    ["API Ops (manual)", "Self-hosted runner", "workflow_dispatch, after approval in environment api-ops: puts one API into maintenance or back (section 12.4)"],
 ], [3.6, 3.8, 9.6], size=8.5)
 h2("12.1 Why a self-hosted runner")
 para("GitHub-hosted runners cannot reach a cluster on a laptop. A runner installed on the laptop picks up the deploy "
@@ -591,7 +594,7 @@ code([
     "├── scripts/             build_kong_config, smoke_test, onboard_partner, make_postman",
     "├── postman/             Postman collection (environment file is git-ignored)",
     "├── tests/               pytest",
-    "└── .github/workflows/   ci.yml, cd.yml, onboard-partner.yml",
+    "└── .github/workflows/   ci.yml, cd.yml, deploy.yml, rollback.yml, api-ops.yml, onboard-partner.yml",
 ])
 h2("12.3 Secrets")
 bullets([
@@ -624,6 +627,53 @@ para("Design choices. The maintenance plugin is tagged api-ops, not skylink-poc,
      "deployment cannot silently end a maintenance window. Authentication still runs first: callers without a valid "
      "token keep getting 401 and learn nothing about the maintenance. Verified: bookings in maintenance returned 503 with "
      "the message while flight search returned 200; after maintenance-off bookings returned 200 and the freeze was lifted.")
+
+h2("12.5 Deployment approval")
+para("Every change to the running platform needs a person to approve it in GitHub. The deploy steps live in one "
+     "reusable workflow (deploy.yml), called by CD and by Rollback, so both run exactly the same steps.")
+table(["Environment", "Used by", "Approver", "What waits"], [
+    ["poc", "CD, Rollback, Onboard partner", "Required reviewer (platform owner)", "The deploy job: images, Terraform, decK, portal, smoke test"],
+    ["api-ops", "API Ops", "Required reviewer (platform owner)", "Putting an API into maintenance or back"],
+], [2.2, 4.2, 4.2, 6.4], size=8.5)
+numbered([
+    "A push to main runs CI (tests, spec drift, lint, Terraform validate, decK diff) on a GitHub-hosted runner.",
+    "If CI passes, the deploy job shows 'Waiting for review'. The reviewer opens the run, checks the commit and the "
+    "CI result, and clicks Review deployments → Approve and deploy (or Reject).",
+    "After approval the self-hosted runner deploys. One deploy or rollback runs at a time (concurrency group "
+    "deploy-poc); a newer one waits.",
+    "The run summary keeps a release record: version deployed, version before, result, run link. GitHub's "
+    "environment history shows who approved each deployment and when.",
+])
+para("In a real airline the reviewer would be a different person from the author (separation of duties), and "
+     "production would be a separate environment after a staging deploy. The POC has one person and one cluster, so "
+     "self-approval is allowed.")
+
+h2("12.6 Rollback")
+para("Rollback redeploys an earlier good version: one that CD deployed and that passed the smoke test. Code, Kong "
+     "configuration and Dev Portal come from the same commit, so they go back together.")
+numbered([
+    "Decide: the smoke test fails (the release record then says to roll back), Grafana shows errors after a "
+    "deploy, or the business asks for it.",
+    "Request: GitHub → Actions → Rollback → Run workflow. Leave the version empty to go back to the version before "
+    "the one running now, or enter a commit SHA from the list. A reason is required.",
+    "Plan: the plan job reads the running version from Kubernetes and the list of good versions from GitHub's "
+    "successful CD runs, refuses anything else, and shows the plan (from, to, the last ten good versions) in the "
+    "run summary.",
+    "Approval: the deploy job waits in environment poc until the reviewer approves.",
+    "Deploy: the same steps as CD on the chosen commit. Images are rebuilt from Docker's cache in seconds; "
+    "Terraform and decK return the gateway and portal to that version; the smoke test checks it.",
+    "Record: the release record shows rollback, version deployed and version before.",
+])
+table(["Situation", "What to do"], [
+    ["New version fails the smoke test", "Rollback with the version empty: the previous good version comes back"],
+    ["Problem found later", "Rollback to the SHA of a known good version from the plan table"],
+    ["Fix is ready", "Push the fix: CD deploys it after approval (rolling forward)"],
+    ["One API is broken but the rest is fine", "API Ops maintenance-on for that API while the fix is prepared"],
+], [6.0, 11.0], size=8.5)
+para("Rollback skips the change freeze on purpose: it is the emergency fix. Limits in the POC: images live only "
+     "in the laptop's Docker, so rollback rebuilds them from the old commit (a registry with signed images would keep "
+     "them, see Golden Image); Terraform state is not versioned, so a rollback applies the old code on top of the "
+     "current state, which is the normal Terraform way; data in Redis and Keycloak is not rolled back.")
 
 # =====================================================================
 h1("13. Developer Portal and Service Catalog")
@@ -698,7 +748,8 @@ table(["#", "Show", "Expected result"], [
     ["13b", "Postman folder 8: partner mTLS with and without the client certificate", "200 as travel-partner with the certificate; 401 without it"],
     ["13c", "API Ops workflow: bookings maintenance-on, approve, call bookings and flight search; then maintenance-off", "Bookings 503 with the message, flight search 200; a deploy is refused during maintenance; back to 200 after"],
     ["14", "Delete one Kong pod", "Requests keep succeeding on the other pod; Kubernetes recreates it (HA)"],
-    ["15", "Change an API, open a pull request, merge", "CI shows the decK diff; CD deploys and the smoke test passes"],
+    ["15", "Change an API, open a pull request, merge", "CI shows the decK diff; CD waits for approval, then deploys and the smoke test passes"],
+    ["15a", "Rollback workflow with the version empty and a reason; approve", "Plan shows from/to; the previous version is deployed and smoke tested; release record says rollback"],
 ], [0.7, 6.8, 9.5], size=8.5)
 
 # =====================================================================
