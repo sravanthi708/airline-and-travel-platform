@@ -250,7 +250,8 @@ resource "konnect_api_implementation" "flight_status_apps" {
   service_reference = {
     service = {
       control_plane_id = local.control_plane_id
-      id               = local.kong_services["skylink-portal-flight-status"]
+      # Fallback = the id pinned in kong/portal-apps.yaml (CI validates without build/kong.yaml).
+      id = lookup(local.kong_services, "skylink-portal-flight-status", "39843188-f16c-4f56-8e33-571c3b8fcc0d")
     }
   }
 }
