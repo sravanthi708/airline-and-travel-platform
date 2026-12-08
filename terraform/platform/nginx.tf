@@ -26,7 +26,8 @@ resource "kubernetes_config_map_v1" "nginx" {
     namespace = kubernetes_namespace_v1.edge.metadata[0].name
   }
   data = {
-    "default.conf" = <<-EOT
+    # replace(): identical config whether git checked the file out with LF or CRLF.
+    "default.conf" = replace(<<-EOT
       # Coarse edge protection per client IP. Kong applies the real per-consumer limits.
       limit_req_zone  $binary_remote_addr zone=per_ip:10m rate=100r/s;
       limit_conn_zone $binary_remote_addr zone=conn_ip:10m;
@@ -86,6 +87,7 @@ resource "kubernetes_config_map_v1" "nginx" {
         }
       }
     EOT
+    , "\r", "")
   }
 }
 

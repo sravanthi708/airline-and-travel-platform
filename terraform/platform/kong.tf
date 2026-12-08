@@ -54,6 +54,8 @@ resource "helm_release" "kong" {
       cluster_cert_key              = "/etc/secrets/kong-cluster-cert/tls.key"
       lua_ssl_trusted_certificate   = "system"
       nginx_worker_processes        = "1"
+      # Smaller entity cache (default 128m): this POC has a few dozen entities.
+      mem_cache_size = "64m"
       # The prometheus plugin and readiness probes use the status listener.
       status_listen = "0.0.0.0:8100"
       # NGINX (nginx.tf) sits in front: take the client IP from X-Forwarded-For when the
@@ -100,7 +102,8 @@ resource "helm_release" "kong" {
 
     resources = {
       requests = { cpu = "100m", memory = "256Mi" }
-      limits   = { memory = "512Mi" }
+      # Headroom for config reloads and laptop memory stalls: both pods were OOMKilled at 512Mi.
+      limits = { memory = "768Mi" }
     }
 
     podDisruptionBudget = { enabled = true, minAvailable = 1 }

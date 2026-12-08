@@ -152,7 +152,7 @@ resource "helm_release" "alloy" {
       mounts    = { varlog = false, dockercontainers = false }
       resources = { requests = { cpu = "20m", memory = "64Mi" }, limits = { memory = "200Mi" } }
       configMap = {
-        content = <<-EOT
+        content = replace(<<-EOT
           discovery.kubernetes "pods" {
             role = "pod"
             namespaces {
@@ -192,6 +192,7 @@ resource "helm_release" "alloy" {
             }
           }
         EOT
+        , "\r", "") # same config whether git checked out LF or CRLF
       }
     }
   })]
