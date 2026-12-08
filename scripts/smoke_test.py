@@ -155,7 +155,18 @@ def main():
             skip(name, "Gemini quota exhausted")
     else:
         q = "My flight is delayed, what are my options?"
-        first, again = ask(q, "GHI012"), ask(q, "GHI012")
+        first = ask(q, "GHI012")
+        # The free tier is 20 requests a day, so the quota can run out between the first AI
+        # call and this one. Re-check Google directly before calling it a failure.
+        if first.get("source") == "gateway-rate-limited" and gemini_quota_exhausted(
+                *[call("/ai/disruption/chat", ast, "POST", ai_body, timeout=90)[i] for i in (0, 2)]):
+            print("WARN  Gemini free-tier quota ran out during the test. Remaining LLM checks are skipped.")
+            for name in ("assistant answers with the LLM", "repeat question served from semantic cache",
+                         "other booking never gets another passenger's cached answer"):
+                skip(name, "Gemini quota exhausted")
+            print(f"\n{sum(results)}/{len(results)} checks passed, {len(skipped)} skipped (Gemini quota)")
+            sys.exit(0 if all(results) else 1)
+        again = ask(q, "GHI012")
         check("assistant answers with the LLM", first["source"] == "llm", first.get("model") or first.get("error", ""))
         check("repeat question served from semantic cache", again.get("cache") == "Hit",
               f"{first.get('cache')} → {again.get('cache')}")
