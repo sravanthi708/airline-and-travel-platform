@@ -19,3 +19,6 @@ postman/*.postman_environment.json
 
 # Word lock files
 ~$*
+
+# Public partner CA certificate (no key): Kong needs it to verify client certificates.
+!kong/mtls/partner-ca.pem

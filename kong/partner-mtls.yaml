@@ -1,0 +1,41 @@
+# Client-to-gateway mutual TLS for third-party (partner) applications.
+#
+#   partner app --HTTPS + client certificate--> NGINX :443 (TLS passed through) --> Kong :8443
+#
+# Kong's mtls-auth plugin asks for a client certificate during the TLS handshake and
+# accepts it only if it is signed by the SkyLink Partner CA (kong/mtls/partner-ca.pem,
+# public; its private key stays outside the repo). The certificate's CN is the Kong
+# consumer, so the partner's consumer-group rate limit (100/min) applies, and this
+# service removes passenger PII like the OIDC partner path does.
+# Certificates: scripts/mtls_certs.py. Merged into the build by scripts/build_kong_config.py,
+# which inserts the CA certificate below.
+_format_version: "3.0"
+
+ca_certificates:
+  - id: baef9694-2391-4826-898e-4a4a33f00b9f
+    cert: ""   # filled from kong/mtls/partner-ca.pem at build time
+
+services:
+  - name: skylink-partner-mtls
+    url: http://bookings-v1.airline.svc.cluster.local:8000
+    routes:
+      - name: skylink-partner-mtls_bookings
+        protocols: [https]          # mTLS needs TLS: never served over plain HTTP
+        paths: ["/partner"]         # /partner/bookings/ABC123 -> /bookings/ABC123
+        methods: [GET]              # read-only for partners on this channel
+        strip_path: true
+    plugins:
+      - name: mtls-auth
+        config:
+          ca_certificates: [baef9694-2391-4826-898e-4a4a33f00b9f]
+          consumer_by: [username]   # certificate CN = consumer username
+          skip_consumer_lookup: false
+          # A private POC CA has no CRL or OCSP responder.
+          revocation_check_mode: SKIP
+          # Tell clients which CA we accept, so they pick the right certificate.
+          send_ca_dn: true
+      - name: response-transformer-advanced
+        config:
+          dots_in_keys: false   # "passenger.phone" is a path into nested JSON
+          remove:
+            json: [passenger.passport_number, passenger.phone]

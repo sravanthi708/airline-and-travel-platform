@@ -53,6 +53,8 @@ runner on the POC laptop: images, Terraform (`terraform/konnect`, `terraform/pla
 | What | Where |
 |---|---|
 | API gateway (NGINX edge → Kong) | http://localhost |
+| Partner API with mTLS (client certificate) | https://localhost/partner/bookings/{pnr} |
+| Self-service API for portal apps (header `apikey`) | http://localhost/portal/flights/search |
 | Assistant chat page | http://localhost/assistant |
 | Keycloak (tokens) | http://localhost:8180 |
 | Grafana (read-only without login) | http://localhost:3000 |
@@ -61,9 +63,38 @@ runner on the POC laptop: images, Terraform (`terraform/konnect`, `terraform/pla
 
 ```powershell
 .\.venv\Scripts\python scripts\get_token.py mobile-app        # Keycloak access token
-.\.venv\Scripts\python scripts\smoke_test.py                  # 22 end-to-end checks
+.\.venv\Scripts\python scripts\smoke_test.py                  # 26 end-to-end checks
 .\.venv\Scripts\python scripts\make_postman.py                # Postman collection + local environment
 .\.venv\Scripts\python scripts\onboard_partner.py acme-travel # onboard a partner (or --offboard)
+```
+
+### Partner mTLS (client-to-gateway mutual TLS)
+
+Partners can call `GET https://localhost/partner/bookings/{pnr}` with a client certificate
+instead of a token. NGINX passes the TLS connection through untouched; Kong's `mtls-auth`
+plugin accepts only certificates signed by the SkyLink Partner CA and maps the certificate
+CN to the Kong consumer, so the partner's rate limit and PII rules apply (`kong/partner-mtls.yaml`).
+
+```powershell
+.\.venv\Scripts\python scripts\mtls_certs.py ca                       # once: partner CA
+.\.venv\Scripts\python scripts\mtls_certs.py issue travel-partner      # client certificate
+.\.venv\Scripts\python scripts\mtls_certs.py issue travel-partner --self-signed   # for the negative test
+```
+
+Keys are written to `C:\skylink-poc-state\mtls`; only the CA certificate (public) is in the
+repo (`kong/mtls/partner-ca.pem`). Use the `.crt` + `.key` in Postman (Settings → Certificates,
+host `localhost:443`) or Python. Windows' built-in `curl.exe` (Schannel) cannot present these
+client certificates over TLS 1.3; use Postman or `scripts/smoke_test.py`.
+
+### API Ops: planned maintenance
+
+GitHub → Actions → **API Ops** → Run workflow: choose the API, `maintenance-on` / `maintenance-off` /
+`status`, and the message for callers. The run waits for approval (environment `api-ops`), applies the
+change in Konnect, verifies it through the gateway and writes an audit summary. During maintenance the
+API returns 503 with the message, every other API keeps working, and CD refuses to deploy (change freeze).
+
+```powershell
+.\.venv\Scripts\python scripts\api_ops.py status        # needs KONNECT_TOKEN
 ```
 
 Terraform state and the data plane certificate live outside the repo in `C:\skylink-poc-state`.

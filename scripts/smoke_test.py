@@ -3,9 +3,12 @@
     python scripts/smoke_test.py
 """
 import json
+import os
+import ssl
 import sys
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 sys.path.insert(0, __file__.rsplit("scripts", 1)[0] + "scripts")
 from get_token import get_token  # noqa: E402
@@ -14,6 +17,23 @@ KONG = "http://localhost"
 sys.stdout.reconfigure(encoding="utf-8")  # Windows consoles default to cp1252
 results = []
 skipped = []
+
+
+MTLS_DIR = Path(os.getenv("SKYLINK_STATE_DIR", "C:/skylink-poc-state")) / "mtls"
+
+
+def call_mtls(path, cert=None):
+    """HTTPS through NGINX (TLS passed through) to Kong, optionally with a client certificate."""
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE  # Kong's default server certificate in the POC
+    if cert:
+        ctx.load_cert_chain(MTLS_DIR / f"{cert}.crt", MTLS_DIR / f"{cert}.key")
+    try:
+        with urllib.request.urlopen("https://localhost" + path, context=ctx, timeout=20) as r:
+            return r.status, r.headers, r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.headers, e.read()
 
 
 def call(path, token=None, method="GET", body=None, timeout=20):
@@ -85,6 +105,25 @@ def main():
     check("loyalty API is mocked by Kong", s == 200 and json.loads(b).get("tier") == "GOLD")
 
     check("assistant chat page is public", call("/assistant")[0] == 200)
+
+    # Self-service API (Dev Portal applications): Konnect's app-auth plugin needs a portal API key.
+    check("portal app API rejects calls without an application key",
+          call("/portal/flights/search?origin=LHR&destination=DXB&date=2026-12-10")[0] == 401)
+
+    # ---------- Partner mTLS (client certificate, scripts/mtls_certs.py) ----------
+    mtls_path = "/partner/bookings/ABC123"
+    if (MTLS_DIR / "travel-partner.crt").exists():
+        s, h, b = call_mtls(mtls_path, "travel-partner")
+        passenger = json.loads(b).get("passenger", {}) if s == 200 else {}
+        check("mTLS: partner certificate accepted, partner limits and PII rules apply",
+              s == 200 and h.get("X-RateLimit-Limit-minute") == "100"
+              and "passport_number" not in passenger and "phone" not in passenger, f"HTTP {s}")
+        check("mTLS: no client certificate is rejected", call_mtls(mtls_path)[0] == 401)
+        if (MTLS_DIR / "travel-partner-selfsigned.crt").exists():
+            check("mTLS: certificate not signed by the SkyLink CA is rejected",
+                  call_mtls(mtls_path, "travel-partner-selfsigned")[0] == 401)
+    else:
+        skip("mTLS checks", f"no client certificate in {MTLS_DIR} (python scripts/mtls_certs.py)")
 
     # ---------- AI Gateway ----------
     ai_body = {"messages": [{"role": "user", "content": "Reply with the single word OK."}]}

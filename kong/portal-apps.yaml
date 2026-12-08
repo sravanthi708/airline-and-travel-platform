@@ -1,0 +1,46 @@
+# Flight status for applications registered in the Dev Portal (self-service API keys).
+#
+# A developer signs up on the portal, creates an application, requests access to the
+# "Flight Status for Partner Apps" API, and a SkyLink admin approves it in Konnect. The
+# application then gets an API key from the portal and calls /portal/... with header
+# "apikey: <key>".
+#
+# The key check is not configured here: when the API is published with the portal's
+# key-auth strategy (terraform/portal), Konnect adds its own konnect-application-auth
+# plugin to this service and keeps the keys in sync with the data planes. decK ignores that
+# plugin. The OIDC-protected APIs (flights, bookings, check-in, loyalty) are separate
+# services and are not affected.
+# Merged into the build by scripts/build_kong_config.py.
+_format_version: "3.0"
+
+services:
+  - name: skylink-portal-flight-status
+    # Fixed ID: terraform/portal links the published API to this service.
+    id: 39843188-f16c-4f56-8e33-571c3b8fcc0d
+    url: http://flight-search.airline.svc.cluster.local:8000
+    routes:
+      - name: skylink-portal-flight-status_api
+        paths: ["/portal"]          # /portal/flights/search -> /flights/search
+        methods: [GET, OPTIONS]     # read-only: search, status, disruptions
+        strip_path: true
+    plugins:
+      # Same customer view as the main Flight Search API: no internal base fare.
+      - name: response-transformer-advanced
+        config:
+          dots_in_keys: false
+          remove:
+            json: ["flights.[*].base_fare_usd"]
+          add:
+            json: ["currency:USD"]
+      # Self-service keys get a modest limit per caller IP; contract partners use the
+      # OIDC APIs with their consumer-group limits.
+      - name: rate-limiting-advanced
+        config:
+          identifier: ip
+          limit: [60]
+          window_size: [60]
+          strategy: redis
+          sync_rate: 0
+          redis:
+            host: redis.kong.svc.cluster.local
+            port: 6379

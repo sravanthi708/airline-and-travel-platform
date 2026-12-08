@@ -77,6 +77,16 @@ def request(name, method, path, client=None, body=None, tests=(), desc="", heade
     return item
 
 
+def mtls_request(name, base, tests):
+    """GET /partner/bookings/ABC123 over HTTPS, authenticated only by the client certificate."""
+    return {"name": name, "request": {
+        "method": "GET", "header": [],
+        "url": {"raw": base + "/partner/bookings/ABC123", "host": [base], "path": ["partner", "bookings", "ABC123"]},
+        "auth": {"type": "noauth"},
+        "description": "No token: the client certificate is the credential (Postman Settings → Certificates)."},
+        "event": [{"listen": "test", "script": {"type": "text/javascript", "exec": list(tests)}}]}
+
+
 def status(code):
     return f"pm.test('status is {code}', () => pm.response.to.have.status({code}));"
 
@@ -170,6 +180,25 @@ collection = {
                      "pm.test('token budget headers', () => pm.expect(pm.response.headers.get('X-AI-RateLimit-Limit-hour-gemini')).to.eql('20000'));",
                      "console.log('model', pm.response.headers.get('X-Kong-LLM-Model'));"]),
         ]),
+        folder("8. Partner mTLS (client certificate)",
+               "Client-to-gateway mutual TLS: no token, the partner proves who it is with a certificate signed by "
+               "the SkyLink Partner CA. NGINX passes TLS through; Kong's mtls-auth plugin checks the certificate "
+               "and maps CN=travel-partner to the consumer.\n\n"
+               "**One-time Postman setup:** Settings → Certificates → Add Certificate: host `localhost`, port `443`, "
+               "CRT `C:\\skylink-poc-state\\mtls\\travel-partner.crt`, KEY `C:\\skylink-poc-state\\mtls\\travel-partner.key`. "
+               "Settings → General: SSL certificate verification OFF (Kong uses a self-signed server certificate in the POC).\n\n"
+               "Postman sends the certificate only to `localhost:443`, so the request to `127.0.0.1` is the same "
+               "call without a certificate.", [
+            mtls_request("With partner certificate -> 200, partner rules", var("mtls_url"), [
+                status(200),
+                "pm.test('identified as the partner: 100/min limit', () => pm.expect(pm.response.headers.get('X-RateLimit-Limit-minute')).to.eql('100'));",
+                "pm.test('no passport or phone', () => { const p = pm.response.json().passenger; pm.expect(p).to.not.have.property('passport_number'); pm.expect(p).to.not.have.property('phone'); });",
+            ]),
+            mtls_request("Without certificate (127.0.0.1) -> 401", "https://127.0.0.1", [
+                status(401),
+                "pm.test('Kong asks for a certificate', () => pm.expect(pm.response.json().message).to.include('certificate'));",
+            ]),
+        ]),
     ],
 }
 
@@ -177,6 +206,7 @@ environment = {
     "name": "SkyLink POC - local",
     "values": [
         {"key": "base_url", "value": "http://localhost", "type": "default", "enabled": True},
+        {"key": "mtls_url", "value": "https://localhost", "type": "default", "enabled": True},
         {"key": "token_url", "value": "http://localhost:8180/realms/skylink/protocol/openid-connect/token",
          "type": "default", "enabled": True},
         *[{"key": "secret_" + c.replace("-", "_"), "value": client_secret(c), "type": "secret", "enabled": True}

@@ -932,6 +932,81 @@
           ]
         }
       ]
+    },
+    {
+      "name": "8. Partner mTLS (client certificate)",
+      "description": "Client-to-gateway mutual TLS: no token, the partner proves who it is with a certificate signed by the SkyLink Partner CA. NGINX passes TLS through; Kong's mtls-auth plugin checks the certificate and maps CN=travel-partner to the consumer.\n\n**One-time Postman setup:** Settings \u2192 Certificates \u2192 Add Certificate: host `localhost`, port `443`, CRT `C:\\skylink-poc-state\\mtls\\travel-partner.crt`, KEY `C:\\skylink-poc-state\\mtls\\travel-partner.key`. Settings \u2192 General: SSL certificate verification OFF (Kong uses a self-signed server certificate in the POC).\n\nPostman sends the certificate only to `localhost:443`, so the request to `127.0.0.1` is the same call without a certificate.",
+      "item": [
+        {
+          "name": "With partner certificate -> 200, partner rules",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{mtls_url}}/partner/bookings/ABC123",
+              "host": [
+                "{{mtls_url}}"
+              ],
+              "path": [
+                "partner",
+                "bookings",
+                "ABC123"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "description": "No token: the client certificate is the credential (Postman Settings \u2192 Certificates)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('identified as the partner: 100/min limit', () => pm.expect(pm.response.headers.get('X-RateLimit-Limit-minute')).to.eql('100'));",
+                  "pm.test('no passport or phone', () => { const p = pm.response.json().passenger; pm.expect(p).to.not.have.property('passport_number'); pm.expect(p).to.not.have.property('phone'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Without certificate (127.0.0.1) -> 401",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "https://127.0.0.1/partner/bookings/ABC123",
+              "host": [
+                "https://127.0.0.1"
+              ],
+              "path": [
+                "partner",
+                "bookings",
+                "ABC123"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "description": "No token: the client certificate is the credential (Postman Settings \u2192 Certificates)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 401', () => pm.response.to.have.status(401));",
+                  "pm.test('Kong asks for a certificate', () => pm.expect(pm.response.json().message).to.include('certificate'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
     }
   ]
 }

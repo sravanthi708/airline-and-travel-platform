@@ -3,7 +3,8 @@
     openapi/*.yaml --openapi2kong--> services + routes
                    --patch--------> extra routes        (kong/patches.yaml)
                    --add-plugins--> plugins             (kong/plugins.yaml + mocking for loyalty)
-                   --merge--------> consumers + AI Gateway (kong/consumers.yaml, kong/ai.yaml)
+                   --merge--------> consumers, AI Gateway, partner mTLS, portal apps (kong/consumers.yaml, ai.yaml,
+                                    partner-mtls.yaml, portal-apps.yaml)
                    --add-tags-----> tag skylink-poc     -> build/kong.yaml
 
 Then:  deck gateway diff|sync build/kong.yaml --select-tag skylink-poc --konnect-control-plane-name airline-poc
@@ -47,6 +48,11 @@ def add_mocking(plugins_doc: dict) -> None:
     })
 
 
+def add_partner_ca(mtls_doc: dict) -> None:
+    """The partner CA certificate (public) that mtls-auth trusts: scripts/mtls_certs.py ca."""
+    mtls_doc["ca_certificates"][0]["cert"] = (ROOT / "kong" / "mtls" / "partner-ca.pem").read_text().strip() + "\n"
+
+
 def main() -> None:
     sys.path.insert(0, str(ROOT / "scripts"))
     import export_openapi
@@ -68,7 +74,10 @@ def main() -> None:
     deck("file", "add-plugins", "-s", str(BUILD / "2-patched.yaml"), "-o", str(BUILD / "3-plugins.yaml"), str(plugins))
     consumers = plain_yaml(ROOT / "kong" / "consumers.yaml", BUILD / "consumers.yaml")
     ai = plain_yaml(ROOT / "kong" / "ai.yaml", BUILD / "ai.yaml")
-    deck("file", "merge", str(BUILD / "3-plugins.yaml"), str(consumers), str(ai), "-o", str(BUILD / "4-merged.yaml"))
+    mtls = plain_yaml(ROOT / "kong" / "partner-mtls.yaml", BUILD / "partner-mtls.yaml", add_partner_ca)
+    portal_apps = plain_yaml(ROOT / "kong" / "portal-apps.yaml", BUILD / "portal-apps.yaml")
+    deck("file", "merge", str(BUILD / "3-plugins.yaml"), str(consumers), str(ai), str(mtls), str(portal_apps),
+         "-o", str(BUILD / "4-merged.yaml"))
     deck("file", "add-tags", "-s", str(BUILD / "4-merged.yaml"), "-o", str(BUILD / "kong.yaml"), TAG)
     deck("file", "validate", str(BUILD / "kong.yaml"))
     print("built", BUILD / "kong.yaml")

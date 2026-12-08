@@ -91,6 +91,62 @@ resource "kubernetes_config_map_v1" "nginx" {
   }
 }
 
+# Main nginx.conf: the image's default plus a stream (TCP) block. Port 8443 passes TLS
+# through to Kong untouched, so Kong itself does the mutual-TLS handshake with partner
+# client certificates (kong/partner-mtls.yaml). NGINX never sees the certificate or the
+# decrypted traffic on this port.
+resource "kubernetes_config_map_v1" "nginx_main" {
+  metadata {
+    name      = "nginx-edge-main"
+    namespace = kubernetes_namespace_v1.edge.metadata[0].name
+  }
+  data = {
+    "nginx.conf" = replace(<<-EOT
+      worker_processes 1;
+      error_log /dev/stderr notice;
+      pid       /tmp/nginx.pid;
+
+      events {
+        worker_connections 1024;
+      }
+
+      http {
+        proxy_temp_path       /tmp/proxy_temp;
+        client_body_temp_path /tmp/client_temp;
+        fastcgi_temp_path     /tmp/fastcgi_temp;
+        uwsgi_temp_path       /tmp/uwsgi_temp;
+        scgi_temp_path        /tmp/scgi_temp;
+        include      /etc/nginx/mime.types;
+        default_type application/octet-stream;
+        sendfile          on;
+        keepalive_timeout 65;
+        include /etc/nginx/conf.d/*.conf;
+      }
+
+      stream {
+        log_format tls_json escape=json '{"time":"$time_iso8601","edge":"nginx-tls",'
+          '"client_ip":"$remote_addr","status":$status,"bytes_in":$bytes_received,'
+          '"bytes_out":$bytes_sent,"session_time":$session_time}';
+        access_log /dev/stdout tls_json;
+        limit_conn_zone $binary_remote_addr zone=tls_conn_ip:10m;
+
+        upstream kong_tls {
+          server kong-proxy.kong.svc.cluster.local:443;
+        }
+
+        server {
+          listen 8443;
+          proxy_pass kong_tls;
+          proxy_connect_timeout 5s;
+          proxy_timeout 90s;
+          limit_conn tls_conn_ip 50;
+        }
+      }
+    EOT
+    , "\r", "")
+  }
+}
+
 resource "kubernetes_deployment_v1" "nginx" {
   metadata {
     name      = "nginx-edge"
@@ -106,7 +162,10 @@ resource "kubernetes_deployment_v1" "nginx" {
       metadata {
         labels = { app = "nginx-edge" }
         # Restart NGINX when its configuration changes.
-        annotations = { "checksum/config" = sha256(kubernetes_config_map_v1.nginx.data["default.conf"]) }
+        annotations = { "checksum/config" = sha256(join("", [
+          kubernetes_config_map_v1.nginx.data["default.conf"],
+          kubernetes_config_map_v1.nginx_main.data["nginx.conf"],
+        ])) }
       }
       spec {
         container {
@@ -115,9 +174,17 @@ resource "kubernetes_deployment_v1" "nginx" {
           port {
             container_port = 8080
           }
+          port {
+            container_port = 8443
+          }
           volume_mount {
             name       = "conf"
             mount_path = "/etc/nginx/conf.d"
+          }
+          volume_mount {
+            name       = "main"
+            mount_path = "/etc/nginx/nginx.conf"
+            sub_path   = "nginx.conf"
           }
           readiness_probe {
             http_get {
@@ -148,6 +215,12 @@ resource "kubernetes_deployment_v1" "nginx" {
             name = kubernetes_config_map_v1.nginx.metadata[0].name
           }
         }
+        volume {
+          name = "main"
+          config_map {
+            name = kubernetes_config_map_v1.nginx_main.metadata[0].name
+          }
+        }
       }
     }
   }
@@ -167,6 +240,12 @@ resource "kubernetes_service_v1" "nginx" {
       name        = "http"
       port        = 80
       target_port = 8080
+    }
+    # https://localhost: TLS passed through to Kong (partner mTLS).
+    port {
+      name        = "https"
+      port        = 443
+      target_port = 8443
     }
   }
   # Kong must give up localhost:80 (proxy service now ClusterIP) before NGINX can take it.

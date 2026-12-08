@@ -1,0 +1,93 @@
+# API Ops: take one API into maintenance and bring it back, through a controlled process.
+#
+#   1. An operator starts this workflow (Actions > API Ops > Run workflow): API, action, message.
+#   2. The run waits in the "api-ops" environment until a required reviewer approves it.
+#   3. The change is applied in Konnect (scripts/api_ops.py), then verified through the gateway.
+#   4. The run's summary is the audit record: who, what, when, approved by whom, result.
+#
+# Maintenance = HTTP 503 with a JSON message for that API only; all other APIs keep working.
+# While any API is in maintenance, CD refuses to deploy (change freeze, see cd.yml).
+name: API Ops
+
+on:
+  workflow_dispatch:
+    inputs:
+      api:
+        description: "API"
+        type: choice
+        options: [bookings, flight-search, check-in, loyalty]
+      action:
+        description: "What to do"
+        type: choice
+        options: [maintenance-on, maintenance-off, status]
+        default: status
+      message:
+        description: "Message shown to callers (maintenance-on)"
+        default: "This API is under planned maintenance. Please retry later."
+      until:
+        description: "Expected end, e.g. 2026-12-09 22:00 UTC (maintenance-on)"
+        default: "soon"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: api-ops   # one change at a time
+  cancel-in-progress: false
+
+jobs:
+  api-ops:
+    runs-on: [self-hosted, windows, skylink-poc]   # verification calls the gateway on the laptop
+    environment: api-ops                           # required reviewer approves before anything runs
+    env:
+      KONNECT_TOKEN: ${{ secrets.KONNECT_TOKEN }}
+      API: ${{ inputs.api }}
+      ACTION: ${{ inputs.action }}
+      MESSAGE: ${{ inputs.message }}
+      UNTIL: ${{ inputs.until }}
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Before
+        run: python scripts\api_ops.py status
+
+      - name: Apply ${{ inputs.action }} to ${{ inputs.api }}
+        if: inputs.action != 'status'
+        run: |
+          if ($env:ACTION -eq "maintenance-on") { python scripts\api_ops.py on $env:API --message $env:MESSAGE --until $env:UNTIL }
+          else { python scripts\api_ops.py off $env:API }
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: Verify through the gateway
+        if: inputs.action != 'status'
+        run: |
+          $expect = if ($env:ACTION -eq "maintenance-on") { "maintenance" } else { "live" }
+          # Kong data planes pick up the change from Konnect within a few seconds.
+          foreach ($i in 1..12) {
+            python scripts\api_ops.py verify $env:API --expect $expect
+            if ($LASTEXITCODE -eq 0) { exit 0 }
+            Start-Sleep 5
+          }
+          exit 1
+
+      - name: Audit record
+        if: always()
+        run: |
+          $status = (python scripts\api_ops.py status) -join "`n"
+          @"
+          ## API Ops: $env:ACTION $env:API
+          | | |
+          |---|---|
+          | Requested by | $env:GITHUB_ACTOR |
+          | Approved in | environment api-ops (see the run's review history) |
+          | Time (UTC) | $((Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")) |
+          | Message | $env:MESSAGE |
+          | Until | $env:UNTIL |
+
+          ``````
+          $status
+          ``````
+          "@ | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY

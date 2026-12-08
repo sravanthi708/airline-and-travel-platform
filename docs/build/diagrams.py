@@ -71,7 +71,7 @@ def architecture():
     # Consumers
     zone(ax, 0.5, 14, 15, 36, "Consumers", EXT)
     box(ax, 2, 40, 12, 6, "Mobile app", "Keycloak client")
-    box(ax, 2, 31, 12, 6, "Travel partner", "Dev Portal + onboarding")
+    box(ax, 2, 31, 12, 6, "Travel partner", "JWT or mTLS certificate")
     box(ax, 2, 22, 12, 6, "Ops / customer", "Assistant chat page")
     ax.text(8, 16.5, "Mock clients:\ncurl, Insomnia, browser", fontsize=6.8, color=MUTED, ha="center")
 
@@ -87,7 +87,7 @@ def architecture():
     ax.text(20, 1.9, "Docker Desktop Kubernetes (kubeadm, single node)", color=INK, fontsize=9.5,
             fontweight="bold", va="center")
     zone(ax, 20.5, 20, 9, 27, "ns: edge", INK)
-    box(ax, 21.5, 29, 7, 10, "NGINX", "reverse proxy\n× 2 pods\nlocalhost:80", color=INK, fill="#f1f3f5", size=7.4)
+    box(ax, 21.5, 29, 7, 10, "NGINX", "× 2 pods\n:80 HTTP\n:443 TLS pass-\nthrough (mTLS)", color=INK, fill="#f1f3f5", size=7.4)
     ax.text(25, 23.6, "IP rate cap\nbody limit\nX-Forwarded-For", fontsize=5.8, color=MUTED, ha="center", va="center")
     zone(ax, 30.5, 20, 16.5, 27, "namespace: kong", KONG)
     box(ax, 31.5, 35, 14.5, 7.5, "Kong DP #1", "plugins · AI Gateway", color=KONG, fill="#e9f5f2", size=7.8)

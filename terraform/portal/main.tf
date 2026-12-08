@@ -155,7 +155,7 @@ resource "konnect_portal_page" "page" {
   portal_id  = konnect_portal.skylink.id
   slug       = each.value.slug
   title      = each.value.title
-  content    = file("${path.module}/pages/${each.value.file}")
+  content    = replace(file("${path.module}/pages/${each.value.file}"), "\r", "") # same text from LF or CRLF checkouts
   visibility = "public"
   status     = "published"
 }
@@ -191,6 +191,80 @@ resource "konnect_api_publication" "api" {
     try_it_ui = true
   }
   depends_on = [konnect_api_implementation.api]
+}
+
+# ---------------- Self-service apps: API keys issued by the portal ----------------
+#
+# Developers create an application in the portal and request access to this API; a SkyLink
+# admin approves the registration in Konnect (auto approval is off); the application then
+# gets an API key from the portal. Konnect adds konnect-application-auth to the Kong service
+# behind this API (kong/portal-apps.yaml, route /portal) and syncs the keys to the data planes.
+#
+# Only this API uses the strategy. The four OIDC APIs above keep Keycloak tokens: they are
+# separate Kong services, and the portal default strategy stays unset.
+
+resource "konnect_application_auth_strategy" "api_key" {
+  key_auth = {
+    name          = "skylink-portal-api-key"
+    display_name  = "API key (header apikey)"
+    strategy_type = "key_auth"
+    configs = {
+      key_auth = { key_names = ["apikey"] }
+    }
+    labels = { managedby = "terraform" }
+  }
+}
+
+locals {
+  app_spec = merge(local.specs["flight-search"], {
+    info = merge(local.specs["flight-search"].info, {
+      title       = "Flight Status for Partner Apps"
+      description = "Flight search, live status and disruptions for applications registered in this portal. Create an application, request access, and call the API with your key in the apikey header."
+    })
+    servers  = [{ url = "${var.gateway_url}/portal", description = "SkyLink API gateway (Kong), self-service route" }]
+    security = [{ portalApiKey = [] }]
+    components = merge(try(local.specs["flight-search"].components, {}), {
+      securitySchemes = {
+        portalApiKey = {
+          type        = "apiKey"
+          in          = "header"
+          name        = "apikey"
+          description = "Key of your portal application (My Apps)."
+        }
+      }
+    })
+  })
+}
+
+resource "konnect_api" "flight_status_apps" {
+  name         = local.app_spec.info.title
+  slug         = "flight-status-apps"
+  version      = local.app_spec.info.version
+  description  = local.app_spec.info.description
+  spec_content = jsonencode(local.app_spec)
+  labels       = { owner = "network-planning", tier = "self-service", managedby = "terraform" }
+}
+
+resource "konnect_api_implementation" "flight_status_apps" {
+  api_id = konnect_api.flight_status_apps.id
+  service_reference = {
+    service = {
+      control_plane_id = local.control_plane_id
+      id               = local.kong_services["skylink-portal-flight-status"]
+    }
+  }
+}
+
+resource "konnect_api_publication" "flight_status_apps" {
+  portal_id                  = konnect_portal.skylink.id
+  api_id                     = konnect_api.flight_status_apps.id
+  visibility                 = "private"
+  auth_strategy_ids          = [konnect_application_auth_strategy.api_key.id]
+  auto_approve_registrations = false # an admin approves each application's access
+  spec_renderer = {
+    try_it_ui = true
+  }
+  depends_on = [konnect_api_implementation.flight_status_apps]
 }
 
 # ---------------- Service Catalog ----------------
