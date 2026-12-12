@@ -2,7 +2,8 @@
 # Shared by CD (a new commit) and Rollback (an earlier commit), so both run exactly the
 # same steps. The job uses the 'poc' environment, which has a required reviewer: nothing
 # is deployed until someone approves it in GitHub.
-#   1. build the service images (tag = first 8 characters of the commit SHA)
+#   1. verify the golden images built by images.yml (cosign signature, SLSA provenance)
+#      and pull them by digest; nothing is built here
 #   2. Terraform: Konnect control plane + vault, then the data plane and services
 #   3. decK: OpenAPI-generated services, routes and plugins -> Konnect
 #      then Terraform: Dev Portal (APIs published from the same specs) + Service Catalog
@@ -24,9 +25,15 @@ on:
         description: Stop if an API is in maintenance (API Ops change freeze)
         type: boolean
         default: true
+      images:
+        description: 'Golden images from images.yml: JSON map name -> ghcr.io/...:<tag>@sha256:<digest>'
+        type: string
+        required: true
 
 permissions:
   contents: read
+  packages: read        # pull the golden images from GHCR
+  attestations: read    # verify their build provenance
 
 jobs:
   deploy:
@@ -47,6 +54,8 @@ jobs:
       KONNECT_TOKEN: ${{ secrets.KONNECT_TOKEN }}
       DEPLOY_REF: ${{ inputs.ref }}
       DEPLOY_KIND: ${{ inputs.kind }}
+      IMAGES: ${{ inputs.images }}
+      GH_TOKEN: ${{ github.token }}
     defaults:
       run:
         shell: powershell
@@ -58,7 +67,8 @@ jobs:
       - name: Record version running before this deploy
         run: |
           $img = kubectl get deploy flight-search -n airline -o jsonpath='{.spec.template.spec.containers[0].image}' 2>$null
-          $before = if ($img) { $img.Split(":")[-1] } else { "none" }
+          # ghcr.io/<owner>/skylink-flight-search:<commit8>@sha256:<digest> -> <commit8>
+          $before = if ($img) { $img.Split("@")[0].Split(":")[-1] } else { "none" }
           "BEFORE_TAG=$before" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
 
       # API Ops: no deploys while an API is in maintenance (turn it off with the API Ops workflow).
@@ -73,14 +83,20 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           python --version; terraform version; deck version; kubectl version --client; docker version --format "{{.Server.Version}}"
+          cosign version; gh --version
           python -m venv .venv
           .\.venv\Scripts\python -m pip install --quiet -r requirements-dev.txt
 
-      - name: Build images
+      # Golden images: verify signature and provenance, then pull by digest. Any failure
+      # stops the deploy before Terraform touches the cluster.
+      - name: Verify golden images (signature, provenance) and pull by digest
         run: |
           $tag = $env:DEPLOY_REF.Substring(0, 8)
           "IMAGE_TAG=$tag" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
-          .\scripts\build-images.ps1 -Tag $tag
+          $env:GH_TOKEN | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts\verify_images.py
+          if ($LASTEXITCODE) { exit 1 }
 
       - name: Terraform - Konnect (control plane, vault, DP certificate)
         run: |
@@ -93,7 +109,7 @@ jobs:
         run: |
           terraform -chdir=terraform/platform init -input=false "-backend-config=path=$env:STATE_DIR/platform.tfstate"
           if ($LASTEXITCODE) { exit 1 }
-          terraform -chdir=terraform/platform apply -auto-approve -input=false "-var=image_tag=$env:IMAGE_TAG"
+          terraform -chdir=terraform/platform apply -auto-approve -input=false "-var=image_tag=$env:IMAGE_TAG" "-var-file=../../.deploy/images.tfvars.json"
           if ($LASTEXITCODE) { exit 1 }
 
       - name: decK - OpenAPI to Konnect services, routes and plugins

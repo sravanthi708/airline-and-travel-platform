@@ -27,9 +27,33 @@ variable "kube_context" {
 }
 
 variable "image_tag" {
-  description = "Tag of the skylink/* service images (scripts/build-images.ps1)"
+  description = "Tag of locally built skylink/* images (scripts/build-images.ps1); used only when image_refs is empty"
   type        = string
   default     = "0.2.2"
+}
+
+variable "image_refs" {
+  description = <<-EOT
+    Golden images, pinned by digest: name => "ghcr.io/<owner>/skylink-<name>:<commit8>@sha256:<digest>".
+    Written by scripts/verify_images.py after the signatures and provenance are verified
+    (-var-file=../../.deploy/images.tfvars.json). Empty = local dev images (skylink/<name>:<image_tag>).
+  EOT
+  type        = map(string)
+  default     = {}
+  validation {
+    condition     = alltrue([for r in values(var.image_refs) : can(regex("@sha256:[0-9a-f]{64}$", r))])
+    error_message = "Every image reference must be pinned by digest (@sha256:...)."
+  }
+}
+
+variable "image_policy_mode" {
+  description = "Kyverno golden-image policies in namespace airline: Deny (enforce) or Warn (allow, with a warning; local dev images)"
+  type        = string
+  default     = "Deny"
+  validation {
+    condition     = contains(["Deny", "Warn"], var.image_policy_mode)
+    error_message = "image_policy_mode must be Deny or Warn."
+  }
 }
 
 variable "kong_max_replicas" {

@@ -1,0 +1,47 @@
+# Kong MCP server: the airline APIs as MCP tools for AI agents, with no code change.
+#
+#   agent (MCP client) --Bearer JWT (scope mcp)--> Kong /mcp/airline  (ai-mcp-proxy, conversion-listener)
+#        tool call --same JWT--> Kong /flights/... or /bookings/...  --> flight-search / bookings
+#
+# The tools are generated from the OpenAPI specs by scripts/build_kong_config.py
+# (deck file openapi2mcp), which fills config.tools below.
+#
+# Why the tools call Kong and not the services: ai-mcp-proxy sends a tool call straight to
+# this service's upstream and cannot filter the response. Pointing the upstream at Kong's own
+# proxy sends every tool call through the normal API routes, with the caller's token
+# (forward_client_headers), so the same rules apply as for any other client: scopes, the
+# ai-agents rate limit, the bookings canary, logs, and passport/phone/e-mail removed before
+# anything reaches the agent's LLM (kong/consumers.yaml).
+_format_version: "3.0"
+
+services:
+  - name: skylink-airline-mcp
+    url: http://kong-proxy.kong.svc.cluster.local:80
+    routes:
+      - name: skylink-airline-mcp_server
+        paths: ["/mcp/airline"]
+        strip_path: true
+        plugins:
+          # Only clients with the "mcp" scope may use the MCP server.
+          - name: openid-connect
+            config:
+              issuer: http://keycloak.keycloak.svc.cluster.local:8180/realms/skylink
+              auth_methods: [bearer]
+              bearer_token_param_type: [header]
+              consumer_claim: [azp]
+              consumer_by: [username]
+              scopes_claim: [scope]
+              scopes_required: [mcp]
+              cache_tokens_salt: skylink-poc-oidc-cache-1
+          - name: ai-mcp-proxy
+            config:
+              mode: conversion-listener
+              server:
+                timeout: 30000
+                # Pass the agent's token on to the API routes (see above).
+                forward_client_headers: true
+              logging:
+                log_statistics: true
+                log_audits: true
+                log_payloads: false
+              tools: []   # filled from openapi/*.yaml at build time

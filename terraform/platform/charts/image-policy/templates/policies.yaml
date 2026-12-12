@@ -1,0 +1,80 @@
+# 1. Source: every container in the airline namespace must come from this repository's GHCR
+#    namespace and be pinned by digest (a tag can be moved; a digest cannot).
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: skylink-golden-image-source
+spec:
+  validationActions: [{{ .Values.mode }}]
+  failurePolicy: Fail
+  evaluation:
+    background:
+      enabled: false
+  autogen:
+    podControllers:
+      controllers: [deployments]
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: {{ .Values.namespace }}
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+  variables:
+    - name: images
+      expression: >-
+        object.spec.containers.map(c, c.image) +
+        (has(object.spec.initContainers) ? object.spec.initContainers.map(c, c.image) : [])
+  validations:
+    - expression: >-
+        variables.images.all(i, i.startsWith('{{ .Values.registry }}') && i.contains('@sha256:'))
+      messageExpression: >-
+        'only golden images are allowed in {{ .Values.namespace }}: {{ .Values.registry }}<name>:<tag>@sha256:<digest>; got ' +
+        variables.images.join(', ')
+---
+# 2. Integrity: the digest must carry a valid keyless signature from the golden-image
+#    workflow of this repository (Sigstore Fulcio certificate + Rekor transparency log).
+#    A rebuilt, modified or re-pushed image has another digest and no such signature.
+apiVersion: policies.kyverno.io/v1
+kind: ImageValidatingPolicy
+metadata:
+  name: skylink-signed-images
+spec:
+  validationActions: [{{ .Values.mode }}]
+  failurePolicy: Fail
+  webhookConfiguration:
+    timeoutSeconds: 25
+  evaluation:
+    background:
+      enabled: false
+  autogen:
+    podControllers:
+      controllers: [deployments]
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: {{ .Values.namespace }}
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+  matchImageReferences:
+    - glob: "{{ .Values.registry }}*"
+  attestors:
+    - name: pipeline
+      cosign:
+        keyless:
+          identities:
+            - subjectRegExp: {{ .Values.signerIdentityRegExp | quote }}
+              issuer: {{ .Values.issuer | quote }}
+        ctlog:
+          url: {{ .Values.rekorUrl | quote }}
+  validations:
+    - expression: >-
+        images.containers.map(image, verifyImageSignatures(image, [attestors.pipeline])).all(e, e > 0)
+      message: >-
+        image signature not valid: it was not signed by the SkyLink golden-image pipeline
+        (.github/workflows/images.yml), or it was changed after signing

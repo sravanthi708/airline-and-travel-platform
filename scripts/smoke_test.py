@@ -23,7 +23,7 @@ MTLS_DIR = Path(os.getenv("SKYLINK_STATE_DIR", "C:/skylink-poc-state")) / "mtls"
 
 
 def call_mtls(path, cert=None):
-    """HTTPS through NGINX (TLS passed through) to Kong, optionally with a client certificate."""
+    """HTTPS straight to Kong, optionally with a client certificate."""
     ctx = ssl.create_default_context()
     ctx.check_hostname = False
     ctx.verify_mode = ssl.CERT_NONE  # Kong's default server certificate in the POC

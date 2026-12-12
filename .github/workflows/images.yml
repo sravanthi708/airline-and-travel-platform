@@ -1,0 +1,185 @@
+# Golden images: build, scan, publish, sign and attest the service images for one commit.
+# Called by CD (new commit) and Rollback (earlier commit) before the deploy job.
+#
+#   for each image (flight-search, bookings, checkin, assistant), on a GitHub-hosted runner:
+#     1. reuse   - an image for this commit that is already in GHCR and signed by this
+#                  workflow is reused, not rebuilt (rollbacks redeploy the exact same bytes)
+#     2. build   - services/Dockerfile (golden image: pinned base, hash-locked dependencies)
+#     3. scan    - Trivy; any fixable HIGH or CRITICAL vulnerability fails the build,
+#                  so the image is never published
+#     4. publish - push to ghcr.io/<owner>/skylink-<name>:<commit8>
+#     5. sign    - cosign keyless signature on the digest: the certificate says which
+#                  repository, workflow and commit signed it (Sigstore, GitHub OIDC; no keys)
+#     6. attest  - SLSA build provenance and an SPDX SBOM, stored with the image
+#   output: images = {"flight-search": "ghcr.io/...:<commit8>@sha256:...", ...}
+# The deploy job verifies every signature again (scripts/verify_images.py) and deploys by
+# digest; Kyverno (terraform/platform/kyverno.tf) rejects any unsigned image in the cluster.
+name: Images
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit to build
+        type: string
+        required: true
+    outputs:
+      images:
+        description: JSON map of image name to reference pinned by digest
+        value: ${{ jobs.collect.outputs.images }}
+
+permissions:
+  contents: read
+
+env:
+  TRIVY_VERSION: "0.77.0"
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write        # push to GHCR
+      id-token: write        # cosign keyless signing and attestations (OIDC)
+      attestations: write    # GitHub artifact attestations
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { name: flight-search, service: flight_search }
+          - { name: bookings, service: bookings }
+          - { name: checkin, service: checkin }
+          - { name: assistant, service: assistant }
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Image name
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          {
+            echo "REPO=ghcr.io/${owner}/skylink-${{ matrix.name }}"
+            echo "TAG=$(git rev-parse HEAD | cut -c1-8)"
+            echo "CREATED=$(git log -1 --format=%cI)"
+            echo "IDENTITY=^${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/\.github/workflows/images\.yml@"
+          } >> "$GITHUB_ENV"
+
+      - uses: sigstore/cosign-installer@v4
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Reuse a signed image for this commit
+        id: reuse
+        run: |
+          if digest=$(docker buildx imagetools inspect "$REPO:$TAG" --format '{{json .Manifest.Digest}}' 2>/dev/null | tr -d '"') \
+             && [ -n "$digest" ] \
+             && cosign verify "$REPO@$digest" --certificate-identity-regexp "$IDENTITY" \
+                  --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null 2>&1; then
+            echo "Reusing $REPO:$TAG@$digest (already built, scanned and signed)"
+            echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build (local, for the scan)
+        if: steps.reuse.outputs.digest == ''
+        uses: docker/build-push-action@v7
+        with:
+          context: services
+          build-args: |
+            SERVICE=${{ matrix.service }}
+            REVISION=${{ inputs.ref }}
+            CREATED=${{ env.CREATED }}
+          tags: ${{ env.REPO }}:${{ env.TAG }}
+          load: true
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+
+      - name: Scan (Trivy) - fail on fixable HIGH or CRITICAL
+        if: steps.reuse.outputs.digest == ''
+        run: |
+          status=0
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/out" \
+            "aquasec/trivy:${TRIVY_VERSION}" image --quiet --severity HIGH,CRITICAL --ignore-unfixed \
+            --exit-code 1 --format table --output /out/trivy.txt "$REPO:$TAG" || status=$?
+          { echo "### Trivy: ${{ matrix.name }}"; echo '```'; cat trivy.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $status
+
+      - name: Publish to GHCR
+        if: steps.reuse.outputs.digest == ''
+        id: push
+        uses: docker/build-push-action@v7
+        with:
+          context: services
+          build-args: |
+            SERVICE=${{ matrix.service }}
+            REVISION=${{ inputs.ref }}
+            CREATED=${{ env.CREATED }}
+          tags: ${{ env.REPO }}:${{ env.TAG }}
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          push: true
+          provenance: false     # provenance is attested below (signed, verifiable with gh)
+          cache-from: type=gha,scope=${{ matrix.name }}
+
+      - name: Sign (cosign keyless)
+        if: steps.reuse.outputs.digest == ''
+        run: cosign sign --yes "$REPO@${{ steps.push.outputs.digest }}"
+
+      - name: SBOM (SPDX)
+        if: steps.reuse.outputs.digest == ''
+        uses: anchore/sbom-action@v0
+        with:
+          image: ${{ env.REPO }}@${{ steps.push.outputs.digest }}
+          format: spdx-json
+          output-file: sbom-${{ matrix.name }}.spdx.json
+          upload-artifact: false
+
+      - name: Attest SBOM
+        if: steps.reuse.outputs.digest == ''
+        uses: actions/attest-sbom@v4
+        with:
+          subject-name: ${{ env.REPO }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          sbom-path: sbom-${{ matrix.name }}.spdx.json
+          push-to-registry: true
+
+      - name: Attest build provenance (SLSA)
+        if: steps.reuse.outputs.digest == ''
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-name: ${{ env.REPO }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+
+      - name: Record the pinned reference
+        run: |
+          digest="${{ steps.reuse.outputs.digest || steps.push.outputs.digest }}"
+          mkdir -p refs
+          echo "$REPO:$TAG@$digest" > "refs/${{ matrix.name }}"
+          echo "| ${{ matrix.name }} | \`$REPO:$TAG@$digest\` | ${{ steps.reuse.outputs.digest && 'reused' || 'built, scanned, signed' }} |" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: image-ref-${{ matrix.name }}
+          path: refs/${{ matrix.name }}
+          retention-days: 7
+
+  collect:
+    needs: image
+    runs-on: ubuntu-latest
+    outputs:
+      images: ${{ steps.json.outputs.images }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: image-ref-*
+          merge-multiple: true
+          path: refs
+      - id: json
+        run: |
+          images=$(cd refs && for f in *; do printf '{"%s":"%s"}\n' "$f" "$(cat "$f")"; done | jq -cs add)
+          echo "images=$images" >> "$GITHUB_OUTPUT"
+          echo "$images" | jq .

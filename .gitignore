@@ -22,3 +22,6 @@ postman/*.postman_environment.json
 
 # Public partner CA certificate (no key): Kong needs it to verify client certificates.
 !kong/mtls/partner-ca.pem
+
+# Verified image references for one deploy (scripts/verify_images.py)
+.deploy/

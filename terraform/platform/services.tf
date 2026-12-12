@@ -10,8 +10,11 @@ locals {
       FLIGHTS_URL    = "http://flight-search:8000"
       BOOKINGS_URL   = "http://bookings-v1:8000"
       AI_GATEWAY_URL = "http://kong-proxy.kong.svc.cluster.local/ai/disruption/chat"
-      AI_TOKEN_URL   = "${local.keycloak_url}/realms/skylink/protocol/openid-connect/token"
-      AI_CLIENT_ID   = "assistant-service"
+      # Agent mode: LLM route without semantic cache, and the airline MCP server (both Kong).
+      AI_AGENT_URL = "http://kong-proxy.kong.svc.cluster.local/ai/disruption/agent"
+      MCP_URL      = "http://kong-proxy.kong.svc.cluster.local/mcp/airline"
+      AI_TOKEN_URL = "${local.keycloak_url}/realms/skylink/protocol/openid-connect/token"
+      AI_CLIENT_ID = "assistant-service"
     } }
   }
 }
@@ -31,8 +34,9 @@ resource "kubernetes_deployment_v1" "svc" {
       metadata { labels = { app = each.key } }
       spec {
         container {
-          name              = each.key
-          image             = "skylink/${each.value.image}:${var.image_tag}"
+          name = each.key
+          # Golden image pinned by digest when the pipeline verified one; local dev image otherwise.
+          image             = lookup(var.image_refs, each.value.image, "skylink/${each.value.image}:${var.image_tag}")
           image_pull_policy = "IfNotPresent"
           port { container_port = 8000 }
 

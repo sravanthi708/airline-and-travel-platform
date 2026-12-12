@@ -1,6 +1,6 @@
 # Client-to-gateway mutual TLS for third-party (partner) applications.
 #
-#   partner app --HTTPS + client certificate--> NGINX :443 (TLS passed through) --> Kong :8443
+#   partner app --HTTPS + client certificate--> Kong https://localhost:443 (container port 8443)
 #
 # Kong's mtls-auth plugin asks for a client certificate during the TLS handshake and
 # accepts it only if it is signed by the SkyLink Partner CA (kong/mtls/partner-ca.pem,

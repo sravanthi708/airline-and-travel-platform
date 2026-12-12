@@ -1,0 +1,27 @@
+# Global plugins: edge protection for every route, applied by Kong itself.
+#
+# Kong Gateway is built on NGINX (OpenResty), so the POC has no separate NGINX edge: Kong is
+# the only public entry point (LoadBalancer, terraform/platform/kong.tf). These two plugins do
+# the coarse, cheap work an edge proxy would do, before any per-consumer policy.
+# Merged into the build by scripts/build_kong_config.py.
+_format_version: "3.0"
+
+plugins:
+  # Coarse cap per client IP, on top of the per-consumer limits (rate-limiting-advanced).
+  # A different plugin, so both run; its headers are hidden so clients only see the
+  # per-consumer RateLimit-* headers.
+  - name: rate-limiting
+    config:
+      second: 100
+      limit_by: ip
+      policy: local
+      hide_client_headers: true
+      error_code: 429
+      error_message: "Too many requests from this IP address"
+
+  # No API in the POC takes a body larger than 1 MB.
+  - name: request-size-limiting
+    config:
+      allowed_payload_size: 1
+      size_unit: megabytes
+      require_content_length: false

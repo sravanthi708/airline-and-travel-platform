@@ -46,11 +46,29 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           "**Reason:** $env:REASON  `n**Requested by:** ${{ github.actor }}" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
 
-  deploy:
+  # The golden images of that commit: reused from GHCR when already signed, so a rollback
+  # redeploys exactly the bytes that ran before (built, scanned and signed only if missing).
+  images:
     needs: plan
+    uses: ./.github/workflows/images.yml
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    with:
+      ref: ${{ needs.plan.outputs.sha }}
+
+  deploy:
+    needs: [plan, images]
     uses: ./.github/workflows/deploy.yml
     secrets: inherit
+    permissions:
+      contents: read
+      packages: read
+      attestations: read
     with:
       ref: ${{ needs.plan.outputs.sha }}
       kind: rollback
       freeze_check: false
+      images: ${{ needs.images.outputs.images }}

@@ -7,14 +7,19 @@ locals {
   # can reach from inside the cluster for discovery and JWKS.
   keycloak_url = "http://keycloak.keycloak.svc.cluster.local:${local.keycloak_port}"
 
-  api_scopes = ["flights", "bookings", "checkin", "loyalty", "assistant", "ai"]
+  api_scopes = ["flights", "bookings", "checkin", "loyalty", "assistant", "ai", "mcp"]
 
   keycloak_clients = {
     "mobile-app"     = { name = "SkyLink mobile app", scopes = ["flights", "bookings", "checkin", "loyalty"] }
     "travel-partner" = { name = "Sample travel partner", scopes = ["flights", "bookings", "loyalty"] }
     "ops-agent"      = { name = "Airport and contact-centre agents", scopes = ["flights", "bookings", "checkin", "loyalty", "assistant"] }
-    # The disruption assistant itself: the only client allowed to call the AI Gateway route.
-    "assistant-service" = { name = "Disruption assistant (calls Kong AI Gateway)", scopes = ["ai"] }
+    # The disruption assistant itself: the only client allowed to call the AI Gateway routes.
+    # As an agent it also uses the airline MCP server, whose tool calls go through the
+    # flights and bookings routes.
+    "assistant-service" = { name = "Disruption assistant (Kong AI Gateway + MCP tools)", scopes = ["ai", "mcp", "flights", "bookings"] }
+    # An AI agent using the airline MCP server (kong/mcp.yaml). Its tool calls go back through
+    # the flights and bookings routes, so it also needs those scopes.
+    "airline-agent" = { name = "Airline AI agent (calls the Kong MCP server)", scopes = ["mcp", "flights", "bookings"] }
   }
 }
 

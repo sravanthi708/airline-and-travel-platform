@@ -1,0 +1,18 @@
+# Golden image lifecycle: propose updates as pull requests, which CI tests and the image
+# pipeline rebuilds, rescans and re-signs once merged.
+#   docker         - the python:3.12-slim base pinned by digest in services/Dockerfile
+#   github-actions - the actions used by the workflows (build, scan, sign, attest)
+version: 2
+updates:
+  - package-ecosystem: docker
+    directory: /services
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "golden-image"
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "ci"

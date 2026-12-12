@@ -28,8 +28,90 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /assistant/agent:
+    post:
+      tags:
+      - assistant
+      summary: Talk to the disruption agent (MCP tools via Kong)
+      operationId: agent_assistant_agent_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgentRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /assistant/confirm:
+    post:
+      tags:
+      - assistant
+      summary: Confirm a change the agent proposed
+      operationId: confirm_assistant_confirm_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfirmRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
 components:
   schemas:
+    AgentRequest:
+      properties:
+        message:
+          type: string
+          maxLength: 2000
+          minLength: 1
+          title: Message
+          examples:
+          - My flight is delayed, what are my options?
+        pnr:
+          anyOf:
+          - type: string
+            pattern: ^[A-Za-z0-9]{6}$
+          - type: 'null'
+          title: Pnr
+          description: 6-character booking reference
+          examples:
+          - ABC123
+        language:
+          type: string
+          pattern: ^(en|es)$
+          title: Language
+          default: en
+        history:
+          items:
+            $ref: '#/components/schemas/Turn'
+          type: array
+          maxItems: 20
+          title: History
+          description: Earlier turns of this conversation, oldest first
+      type: object
+      required:
+      - message
+      title: AgentRequest
     ChatRequest:
       properties:
         message:
@@ -57,6 +139,22 @@ components:
       required:
       - message
       title: ChatRequest
+    ConfirmRequest:
+      properties:
+        action:
+          type: string
+          maxLength: 2000
+          title: Action
+          description: pending_action.token from /assistant/agent
+        language:
+          type: string
+          pattern: ^(en|es)$
+          title: Language
+          default: en
+      type: object
+      required:
+      - action
+      title: ConfirmRequest
     HTTPValidationError:
       properties:
         detail:
@@ -66,6 +164,23 @@ components:
           title: Detail
       type: object
       title: HTTPValidationError
+    Turn:
+      properties:
+        role:
+          type: string
+          enum:
+          - user
+          - assistant
+          title: Role
+        content:
+          type: string
+          maxLength: 4000
+          title: Content
+      type: object
+      required:
+      - role
+      - content
+      title: Turn
     ValidationError:
       properties:
         loc:

@@ -182,7 +182,7 @@ collection = {
         ]),
         folder("8. Partner mTLS (client certificate)",
                "Client-to-gateway mutual TLS: no token, the partner proves who it is with a certificate signed by "
-               "the SkyLink Partner CA. NGINX passes TLS through; Kong's mtls-auth plugin checks the certificate "
+               "the SkyLink Partner CA. Kong terminates TLS itself; its mtls-auth plugin checks the certificate "
                "and maps CN=travel-partner to the consumer.\n\n"
                "**One-time Postman setup:** Settings → Certificates → Add Certificate: host `localhost`, port `443`, "
                "CRT `C:\\skylink-poc-state\\mtls\\travel-partner.crt`, KEY `C:\\skylink-poc-state\\mtls\\travel-partner.key`. "

@@ -29,7 +29,8 @@ services:
         strip_path: true
     plugins:
       # 1. Only the assistant-service Keycloak client (scope "ai") may use the LLM.
-      - name: openid-connect
+      - &ai_oidc
+        name: openid-connect
         config:
           issuer: http://keycloak.keycloak.svc.cluster.local:8180/realms/skylink
           auth_methods: [bearer]
@@ -41,7 +42,8 @@ services:
           cache_tokens_salt: skylink-poc-oidc-cache-1
 
       # 2. Block prompt injection and anything that looks like a passport number.
-      - name: ai-prompt-guard
+      - &ai_guard
+        name: ai-prompt-guard
         config:
           deny_patterns:
             - "(?i)ignore\\s+(all\\s+|any\\s+)?(the\\s+)?(previous|prior|above|earlier)\\s+(instructions|prompts|rules)"
@@ -51,7 +53,8 @@ services:
             - "\\b[A-Z][0-9]{7}\\b"
 
       # 3. Airline-wide rules added to every prompt, whatever the app sends.
-      - name: ai-prompt-decorator
+      - &ai_decorator
+        name: ai-prompt-decorator
         config:
           prompts:
             prepend:
@@ -85,7 +88,8 @@ services:
             redis: *redis
 
       # 5. Token budget per consumer, shared by both Kong replicas through Redis.
-      - name: ai-rate-limiting-advanced
+      - &ai_budget
+        name: ai-rate-limiting-advanced
         config:
           identifier: consumer
           strategy: redis
@@ -98,7 +102,8 @@ services:
               window_size: [3600]
 
       # 6. Call Gemini. gemini-3.5-flash first, gemini-3.5-flash-lite if it fails.
-      - name: ai-proxy-advanced
+      - &ai_proxy
+        name: ai-proxy-advanced
         config:
           balancer:
             algorithm: priority
@@ -112,7 +117,8 @@ services:
                 provider: gemini
                 name: gemini-3.5-flash
                 options:
-                  max_tokens: 1024
+                  # Gemini 3 thinks before it answers, and thinking tokens count here.
+                  max_tokens: 4096
                   temperature: 0.3
               logging:
                 log_statistics: true
@@ -124,7 +130,8 @@ services:
                 provider: gemini
                 name: gemini-3.5-flash-lite
                 options:
-                  max_tokens: 1024
+                  # Gemini 3 thinks before it answers, and thinking tokens count here.
+                  max_tokens: 4096
                   temperature: 0.3
               logging:
                 log_statistics: true
@@ -133,6 +140,38 @@ services:
       # AI call with consumer, model, tokens, cache status and latency. Prompts and
       # answers are not logged (log_payloads: false).
 
+  # The assistant as an agent: the LLM gets the airline MCP tools (kong/mcp.yaml) and
+  # asks to call them. Same chain as above, without the semantic cache: an agent turn
+  # depends on the whole conversation and on tool results, so an answer cached for one
+  # passenger (for example "call rebook_booking") must never be replayed for another.
+  - name: skylink-ai-agent
+    url: http://localhost:32000
+    routes:
+      - name: skylink-ai-agent_disruption-agent
+        paths: ["/ai/disruption/agent"]
+        methods: [POST]
+        strip_path: true
+    plugins:
+      - *ai_oidc
+      - *ai_guard
+      - *ai_decorator
+      # An agent turn is several LLM calls (decide, read tool results, answer): bigger budget.
+      - name: ai-rate-limiting-advanced
+        config:
+          identifier: consumer
+          strategy: redis
+          sync_rate: 0
+          redis: *redis
+          tokens_count_strategy: total_tokens
+          llm_providers:
+            - name: gemini
+              limit: [100000]
+              window_size: [3600]
+      - *ai_proxy
+
 consumers:
   - username: assistant-service
     custom_id: keycloak:assistant-service
+    # As an agent it calls the MCP tools: same rules as other AI agents (no PII, agent limit).
+    groups:
+      - name: ai-agents

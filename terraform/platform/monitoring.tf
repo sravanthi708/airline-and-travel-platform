@@ -156,7 +156,7 @@ resource "helm_release" "alloy" {
           discovery.kubernetes "pods" {
             role = "pod"
             namespaces {
-              names = ["edge", "kong", "airline", "keycloak"]
+              names = ["kong", "airline", "keycloak"]
             }
           }
 

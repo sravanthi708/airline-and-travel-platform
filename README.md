@@ -15,6 +15,8 @@ SkyLink Air is fictional and all data is mock data.
 | `services/shared` | Mock flights, disruptions and bookings |
 | `openapi/` | OpenAPI specs: generated from the code, plus `loyalty.yaml` (served by Kong's Mocking plugin) |
 | `tests/` | pytest tests |
+| `services/Dockerfile`, `services/requirements.lock` | Golden image definition and hash-locked dependencies |
+| `.github/workflows/images.yml` | Golden images: build, Trivy gate, GHCR, cosign signature, SBOM, SLSA provenance |
 
 ## Sample data
 
@@ -47,8 +49,31 @@ After changing an API, regenerate the specs: `.\.venv\Scripts\python scripts\exp
 ## Through Kong (the POC)
 
 Everything is deployed by GitHub Actions (`.github/workflows/cd.yml`) on a self-hosted
-runner on the POC laptop: images, Terraform (`terraform/konnect`, `terraform/platform`,
-`terraform/portal`), decK sync of the OpenAPI-generated config, then `scripts/smoke_test.py`.
+runner on the POC laptop: verified golden images, Terraform (`terraform/konnect`,
+`terraform/platform`, `terraform/portal`), decK sync of the OpenAPI-generated config, then
+`scripts/smoke_test.py`.
+
+**Golden images:** `.github/workflows/images.yml` builds every service from `services/Dockerfile`
+(base pinned by digest, dependencies from `services/requirements.lock` with hashes, OS patched,
+non-root, no pip) on GitHub-hosted runners, fails on any fixable HIGH/CRITICAL Trivy finding,
+pushes to `ghcr.io/<owner>/skylink-<service>:<commit8>`, signs the digest with cosign (keyless,
+GitHub OIDC) and attaches an SPDX SBOM and SLSA provenance. The deploy job verifies all of it
+(`scripts/verify_images.py`) and deploys by digest; Kyverno rejects any other image in namespace
+`airline`. Check an image yourself:
+
+```powershell
+cosign verify ghcr.io/sravanthi708/skylink-bookings:<commit8> `
+  --certificate-identity-regexp '^https://github\.com/sravanthi708/airline-and-travel-platform/\.github/workflows/images\.yml@' `
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+gh attestation verify oci://ghcr.io/sravanthi708/skylink-bookings:<commit8> --repo sravanthi708/airline-and-travel-platform
+```
+
+Local dev images (`scripts/build-images.ps1`) are only for a local Terraform run with
+`-var=image_policy_mode=Warn`.
+
+One-time setup after the first Images run: GitHub → your profile → Packages → each
+`skylink-*` package → Package settings → Change visibility → **Public**, so Kyverno can read the
+signatures without registry credentials (the repository is public; the images hold no secrets).
 
 **Approval:** after CI passes, the deploy waits for a reviewer (environment `poc`): open the run →
 Review deployments → Approve and deploy. The steps are in `deploy.yml`, shared by CD and Rollback.
@@ -59,7 +84,7 @@ approve. The same deploy steps run on that commit, including the smoke test.
 
 | What | Where |
 |---|---|
-| API gateway (NGINX edge → Kong) | http://localhost |
+| API gateway (Kong) | http://localhost |
 | Partner API with mTLS (client certificate) | https://localhost/partner/bookings/{pnr} |
 | Self-service API for portal apps (header `apikey`) | http://localhost/portal/flights/search |
 | Assistant chat page | http://localhost/assistant |
@@ -79,7 +104,7 @@ approve. The same deploy steps run on that commit, including the smoke test.
 ### Partner mTLS (client-to-gateway mutual TLS)
 
 Partners can call `GET https://localhost/partner/bookings/{pnr}` with a client certificate
-instead of a token. NGINX passes the TLS connection through untouched; Kong's `mtls-auth`
+instead of a token. Kong terminates TLS itself; its `mtls-auth`
 plugin accepts only certificates signed by the SkyLink Partner CA and maps the certificate
 CN to the Kong consumer, so the partner's rate limit and PII rules apply (`kong/partner-mtls.yaml`).
 
@@ -106,4 +131,7 @@ API returns 503 with the message, every other API keeps working, and CD refuses 
 ```
 
 Terraform state and the data plane certificate live outside the repo in `C:\skylink-poc-state`.
-The design is described in `docs/SkyLink-Kong-POC-Blueprint.docx`.
+The design is described in `docs/SkyLink-Kong-POC-Blueprint.docx`, written in Kong's standard
+blueprint template. To regenerate it (diagrams first), pass the template, which is not stored in
+this public repository: `python docs/build/diagrams.py` then
+`python docs/build/blueprint.py "<path to Kong Blueprint Template_v1.0.docx>"`.

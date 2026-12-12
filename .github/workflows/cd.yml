@@ -2,8 +2,9 @@
 # self-hosted runner on the POC laptop, which can reach Docker Desktop Kubernetes.
 # The deploy steps live in deploy.yml, shared with the Rollback workflow.
 #
-#   push to main -> CI (tests, terraform fmt/validate, image build) -> approval (environment
-#   'poc') -> deploy (images, Terraform, decK, Dev Portal) -> smoke test -> release record
+#   push to main -> CI (tests, terraform fmt/validate) -> golden images (build, scan, publish
+#   to GHCR, sign, attest: images.yml) -> approval (environment 'poc') -> deploy (verify
+#   signatures, Terraform, decK, Dev Portal) -> smoke test -> release record
 name: CD
 
 on:
@@ -19,10 +20,26 @@ jobs:
     uses: ./.github/workflows/ci.yml
     secrets: inherit
 
-  deploy:
+  images:
     needs: ci
+    uses: ./.github/workflows/images.yml
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    with:
+      ref: ${{ github.sha }}
+
+  deploy:
+    needs: images
     uses: ./.github/workflows/deploy.yml
     secrets: inherit
+    permissions:
+      contents: read
+      packages: read
+      attestations: read
     with:
       ref: ${{ github.sha }}
       kind: deploy
+      images: ${{ needs.images.outputs.images }}

@@ -43,6 +43,7 @@ def running_tag():
                              capture_output=True, text=True, timeout=30).stdout.strip()
     except (OSError, subprocess.TimeoutExpired):
         return ""
+    img = img.split("@", 1)[0]  # golden images: name:<commit8>@sha256:<digest>
     return img.rsplit(":", 1)[-1] if ":" in img else ""
 
 

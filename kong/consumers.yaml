@@ -33,6 +33,12 @@ consumers:
     groups:
       - name: travel-partners
 
+  # AI agents that use the airline MCP server (kong/mcp.yaml).
+  - username: airline-agent
+    custom_id: keycloak:airline-agent
+    groups:
+      - name: ai-agents
+
 # Every partner gets the same rules through its group.
 consumer_groups:
   - name: travel-partners
@@ -41,6 +47,15 @@ consumer_groups:
         config:
           <<: *limits
           limit: [100]
+
+  # Agents call in bursts (one MCP request plus one API call per tool use). The chat
+  # assistant is one consumer for all its users, so the limit is per agent, not per person.
+  - name: ai-agents
+    plugins:
+      - name: rate-limiting-advanced
+        config:
+          <<: *limits
+          limit: [300]
 
 plugins:
   # Partners never see passport or phone numbers.
@@ -54,3 +69,15 @@ plugins:
         json:
           - passenger.passport_number
           - passenger.phone
+
+  # AI agents get no passport, phone or e-mail either: whatever a tool returns goes to an LLM.
+  - name: response-transformer-advanced
+    consumer_group: ai-agents
+    service: skylink-bookings-api
+    config:
+      dots_in_keys: false
+      remove:
+        json:
+          - passenger.passport_number
+          - passenger.phone
+          - passenger.email
