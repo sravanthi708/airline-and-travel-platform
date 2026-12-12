@@ -31,7 +31,7 @@ jobs:
       run:
         shell: powershell
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: ${{ inputs.action }} partner
         run: |
           if ($env:ACTION -eq "offboard") { python scripts\onboard_partner.py $env:PARTNER --offboard }
