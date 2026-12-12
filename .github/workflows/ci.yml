@@ -60,7 +60,7 @@ jobs:
         if: env.DECK_KONNECT_TOKEN != ''
         run: deck gateway diff build/kong.yaml --select-tag skylink-poc
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: kong-config
           path: build/kong.yaml
