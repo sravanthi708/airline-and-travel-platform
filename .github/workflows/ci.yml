@@ -21,7 +21,7 @@ jobs:
       DECK_KONNECT_ADDR: https://us.api.konghq.com
       DECK_KONNECT_CONTROL_PLANE_NAME: airline-poc
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-python@v5
         with:
@@ -68,7 +68,7 @@ jobs:
   terraform:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: hashicorp/setup-terraform@v3
       - name: Format
         run: terraform fmt -check -recursive terraform
