@@ -88,13 +88,12 @@ jobs:
           .\.venv\Scripts\python -m pip install --quiet -r requirements-dev.txt
 
       # Golden images: verify signature and provenance, then pull by digest. Any failure
-      # stops the deploy before Terraform touches the cluster.
+      # stops the deploy before Terraform touches the cluster. The GHCR packages are public
+      # (Kyverno reads their signatures anonymously too), so no registry login is needed.
       - name: Verify golden images (signature, provenance) and pull by digest
         run: |
           $tag = $env:DEPLOY_REF.Substring(0, 8)
           "IMAGE_TAG=$tag" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
-          $env:GH_TOKEN | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-          if ($LASTEXITCODE) { exit 1 }
           python scripts\verify_images.py
           if ($LASTEXITCODE) { exit 1 }
 
