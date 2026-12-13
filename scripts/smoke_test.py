@@ -167,14 +167,14 @@ def main():
             print(f"\n{sum(results)}/{len(results)} checks passed, {len(skipped)} skipped (Gemini quota)")
             sys.exit(0 if all(results) else 1)
         again = ask(q, "GHI012")
-        check("assistant answers with the LLM", first["source"] == "llm", first.get("model") or first.get("error", ""))
+        check("assistant answers with the LLM", first.get("source") == "llm", first.get("model") or first.get("error", ""))
         check("repeat question served from semantic cache", again.get("cache") == "Hit",
               f"{first.get('cache')} → {again.get('cache')}")
         other = ask(q, "DEF456")
         # Same question, different booking: the answer must be about James (DEF456), never
         # Priya's cached answer for GHI012. It may itself be a cache hit from an earlier run.
         check("other booking never gets another passenger's cached answer",
-              other["source"] == "llm" and "James" in other["reply"] and "Priya" not in other["reply"],
+              other.get("source") == "llm" and "James" in other.get("reply", "") and "Priya" not in other.get("reply", ""),
               f"cache {other.get('cache')}")
 
     print(f"\n{sum(results)}/{len(results)} checks passed"

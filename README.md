@@ -91,7 +91,7 @@ approve. The same deploy steps run on that commit, including the smoke test.
 | Keycloak (tokens) | http://localhost:8180 |
 | Grafana (read-only without login) | http://localhost:3000 |
 | Prometheus | http://localhost:9090 |
-| Dev Portal | https://4b2f6018bd41.us.kongportals.com |
+| Dev Portal | https://16fd05a2eb58.us.kongportals.com |
 
 ```powershell
 .\.venv\Scripts\python scripts\get_token.py mobile-app        # Keycloak access token

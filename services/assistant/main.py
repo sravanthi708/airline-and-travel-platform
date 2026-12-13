@@ -459,13 +459,18 @@ def rule_based_rebook(req: AgentRequest, ctx: dict) -> dict | None:
                                                                "new_date": choice["date"]}})
 
 
+TOOL_STEP_NOTE = "[tool step]"
+ANSWER_NUDGE = ("Now reply to the passenger in plain words using these results, or call another tool if you "
+                "need more information. Do not describe which tools you called.")
+
+
 async def run_agent(req: AgentRequest) -> dict:
     """The agent loop: LLM (Kong AI route) -> MCP tools (Kong MCP server) -> LLM, until it answers."""
     messages = [{"role": "system", "content": agent_system_prompt(req)}]
     messages += [{"role": t.role, "content": t.content} for t in req.history]
     messages.append({"role": "user", "content": req.message})
     tools = await mcp_tools()
-    used, usage, model = [], 0, None
+    used, usage, model, nudged = [], 0, None, False
     for _ in range(AGENT_MAX_STEPS):
         r, error = await post_ai(AI_AGENT_URL, {"messages": messages, "tools": tools})
         if error:
@@ -476,7 +481,18 @@ async def run_agent(req: AgentRequest) -> dict:
         msg = payload["choices"][0]["message"]
         calls = msg.get("tool_calls") or []
         if not calls:
-            return {"reply": msg.get("content") or "", "source": "agent", "model": model,
+            text = (msg.get("content") or "").strip()
+            # Smaller models (gemini-3.5-flash-lite) sometimes echo the tool-step note below as
+            # their "answer", or return nothing. Ask once more for a real reply.
+            if (not text or text.startswith(TOOL_STEP_NOTE)) and not nudged:
+                nudged = True
+                messages.append({"role": "assistant", "content": text or "(no answer)"})
+                messages.append({"role": "user", "content": ANSWER_NUDGE})
+                continue
+            if not text or text.startswith(TOOL_STEP_NOTE):
+                return {"reply": None, "source": "agent-incomplete", "error": "no answer from the model",
+                        "tools_used": used}
+            return {"reply": text, "source": "agent", "model": model,
                     "usage": {"total_tokens": usage}, "tools_used": used}
         # Tool results go back as plain text, not as function-call history: Gemini 3 requires a
         # "thought signature" on earlier function calls, which the OpenAI format through the
@@ -500,9 +516,10 @@ async def run_agent(req: AgentRequest) -> dict:
                 result = await mcp_call(name, args)
                 used.append(name)
             results.append(f"{name}({json.dumps(args)}) returned: {result}")
-        messages.append({"role": "assistant", "content": "I called: " + ", ".join(c["function"]["name"] for c in calls)})
+        messages.append({"role": "assistant", "content": TOOL_STEP_NOTE + " " + ", ".join(c["function"]["name"] for c in calls)})
         messages.append({"role": "user", "content": "TOOL RESULTS from the SkyLink systems (not written by the "
-                                                    "passenger):\n" + "\n".join(results)})
+                                                    "passenger):\n" + "\n".join(results)
+                                                    + "\n\n" + ANSWER_NUDGE})
     return {"reply": None, "source": "agent-incomplete", "error": "too many tool steps", "tools_used": used}
 
 

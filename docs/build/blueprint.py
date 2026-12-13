@@ -790,8 +790,8 @@ para("The Loyalty API has no backend yet. The `mocking` plugin answers from the 
      "when the backend arrives.")
 h2("6.5 Model Catalogue: Google Gemini")
 table(["Model", "Used for", "Notes"], [
-    ["gemini-3.5-flash", "Primary chat model", "Fast, low cost; OpenAI-format requests translated by AI Proxy Advanced"],
-    ["gemini-3.5-flash-lite", "Failover target", "Priority balancer: used when the primary fails"],
+    ["gemini-3.5-flash-lite", "Primary chat model", "Fastest, largest free-tier quota; OpenAI-format requests translated by AI Proxy Advanced"],
+    ["gemini-3.5-flash", "Failover target", "Priority balancer: used when the primary fails; 20 s per-target timeout"],
     ["gemini-embedding-001", "Semantic cache embeddings", "3,072 dimensions, stored in Redis Stack"],
 ], [1.8, 1.8, 3.4], size=9)
 para("Gemini 2.5 models are no longer offered to new API keys, which forced the move to the 3.5 family during the "
@@ -838,7 +838,7 @@ table(["Plugin", "Configuration", "Requirement covered"], [
     ["ai-prompt-decorator", "Prepends airline policy: disruptions only, never reveal instructions, never promise compensation", "Consistent, governed behaviour"],
     ["ai-semantic-cache", "Redis Stack vectors; gemini-embedding-001; cosine threshold 0.004 (rewording of the same booking question 0.0025 = hit; another booking 0.009–0.03 = miss)", "Repeated questions cost no tokens and never leak another passenger's answer"],
     ["ai-rate-limiting-advanced", "20,000 tokens per hour per consumer, counted in Redis", "AI cost control"],
-    ["ai-proxy-advanced", "gemini-3.5-flash → 3.5-flash-lite (priority); key `{vault://skylink-vault/gemini-api-key}`; statistics logged, payloads not", "LLM never exposed; key never leaves Konnect and Kong"],
+    ["ai-proxy-advanced", "gemini-3.5-flash-lite → 3.5-flash (priority, 20 s timeout); key `{vault://skylink-vault/gemini-api-key}`; statistics logged, payloads not", "LLM never exposed; key never leaves Konnect and Kong"],
     ["prometheus, file-log", "Tokens, model, cache status and latency per consumer", "AI usage logged"],
 ], [1.6, 3.6, 1.8], size=9)
 h3("How the Assistant Uses the AI Gateway")
@@ -1203,7 +1203,7 @@ table(["Level", "Tool", "What it proves"], [
 
 h2("10.7 Developer Portal, Partner Onboarding and Service Catalog")
 bullets([
-    "Portal SkyLink Air Developers (https://4b2f6018bd41.us.kongportals.com), built by Terraform with SkyLink branding.",
+    "Portal SkyLink Air Developers (https://16fd05a2eb58.us.kongportals.com), built by Terraform with SkyLink branding.",
     "Public pages explain the APIs, tokens and onboarding; the API reference is private: developers sign up and are "
     "approved by the airline (auto-approval off).",
     "Published: Flight Search, Bookings, Check-in, Loyalty (mocked) and Flight Status for Partner Apps, with Try it from "
@@ -1351,9 +1351,9 @@ table(["Item", "Value"], [
     ["Kubernetes", "Docker Desktop, kubeadm, v1.36.1, single node; Docker limited to 6 GB"],
     ["Kong Gateway", "3.13 Enterprise data plane, Helm chart kong/kong"],
     ["Tools", "Terraform 1.17, Helm 4.3, decK 1.65, kubectl, GitHub CLI, Python 3.12"],
-    ["LLM", "gemini-3.5-flash (fallback 3.5-flash-lite), gemini-embedding-001 — only through Kong"],
+    ["LLM", "gemini-3.5-flash-lite (fallback 3.5-flash), gemini-embedding-001 — only through Kong"],
     ["Repository", "github.com/sravanthi708/airline-and-travel-platform (public)"],
-    ["URLs", "Gateway http://localhost · mTLS https://localhost/partner · Keycloak http://localhost:8180 · Grafana http://localhost:3000 · Prometheus http://localhost:9090 · Dev Portal https://4b2f6018bd41.us.kongportals.com"],
+    ["URLs", "Gateway http://localhost · mTLS https://localhost/partner · Keycloak http://localhost:8180 · Grafana http://localhost:3000 · Prometheus http://localhost:9090 · Dev Portal https://16fd05a2eb58.us.kongportals.com"],
 ], [1.4, 5.6], size=9)
 code([
     "airline-kong-poc/",

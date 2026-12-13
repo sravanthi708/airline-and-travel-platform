@@ -101,7 +101,8 @@ services:
               limit: [20000]
               window_size: [3600]
 
-      # 6. Call Gemini. gemini-3.5-flash first, gemini-3.5-flash-lite if it fails.
+      # 6. Call Gemini. gemini-3.5-flash-lite first (fast, and its free-tier quota is larger),
+      #    gemini-3.5-flash as the backup target.
       - &ai_proxy
         name: ai-proxy-advanced
         config:
@@ -109,13 +110,18 @@ services:
             algorithm: priority
             retries: 2
             failover_criteria: [error, timeout, http_429, http_500, http_502, http_503]
+            # When Gemini is overloaded it can take ~45 s to send back a 503. Give up on a
+            # target after 20 s so the fallback model still answers inside the client's 60 s.
+            connect_timeout: 5000
+            read_timeout: 20000
+            write_timeout: 20000
           targets:
             - route_type: llm/v1/chat
               weight: 100
               auth: *gemini_auth
               model:
                 provider: gemini
-                name: gemini-3.5-flash
+                name: gemini-3.5-flash-lite
                 options:
                   # Gemini 3 thinks before it answers, and thinking tokens count here.
                   max_tokens: 4096
@@ -128,7 +134,7 @@ services:
               auth: *gemini_auth
               model:
                 provider: gemini
-                name: gemini-3.5-flash-lite
+                name: gemini-3.5-flash
                 options:
                   # Gemini 3 thinks before it answers, and thinking tokens count here.
                   max_tokens: 4096

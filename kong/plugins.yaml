@@ -25,7 +25,7 @@ add-plugins:
       # portal_url). private_network answers Chrome's local-network preflight for localhost.
       - name: cors
         config:
-          origins: ["https://4b2f6018bd41.us.kongportals.com"]
+          origins: ["https://16fd05a2eb58.us.kongportals.com"]
           methods: [GET, POST, OPTIONS]
           headers: [Authorization, Content-Type, X-Correlation-ID]
           exposed_headers: [X-Correlation-ID, X-Cache-Status, X-Service-Version, X-RateLimit-Limit-minute, X-RateLimit-Remaining-minute]

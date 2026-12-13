@@ -257,7 +257,7 @@ def architecture_detailed():
 
     # ---------------- External ----------------
     zone(ax, 130, 0.5, 19.5, 99, "External", EXT)
-    box(ax, 131.5, 82, 16.5, 11, "Google Gemini", "gemini-3.5-flash\n→ 3.5-flash-lite (failover)\ngemini-embedding-001", color=EXT, size=7)
+    box(ax, 131.5, 82, 16.5, 11, "Google Gemini", "gemini-3.5-flash-lite\n→ 3.5-flash (failover)\ngemini-embedding-001", color=EXT, size=7)
     box(ax, 131.5, 49, 16.5, 25, "GitHub (public repo)", "workflows:\nCI · CD · Deploy\nRollback · API Ops\nOnboard partner\n\nenvironments poc, api-ops\n(required reviewer)\nsecrets: KONNECT_TOKEN,\nGEMINI_API_KEY", color=EXT, size=7)
     box(ax, 131.5, 20, 16.5, 22, "Self-hosted runner", "on the laptop\nterraform konnect,\nplatform, portal\ndeck gateway sync\nsmoke test (26 checks)\nstate C:\\skylink-poc-state", color=EXT, size=7)
     ax.text(139.75, 10, "GitHub-hosted runner:\nCI only (tests, lint,\nvalidate, deck diff)", fontsize=F, color=MUTED, ha="center")
@@ -422,7 +422,7 @@ def ai_flow():
         if col:
             arrow(ax, (x - 1.5, y + 5), (x, y + 5), color=KONG)
     path(ax, [(73.25, 22), (73.25, 19.5), (25.25, 19.5), (25.25, 17)], color=KONG)
-    box(ax, 86, 7, 13, 10, "Google Gemini", "gemini-3.5-flash\n(free tier)", color=EXT)
+    box(ax, 86, 7, 13, 10, "Google Gemini", "gemini-3.5-flash-lite\n(free tier)", color=EXT)
     arrow(ax, (13, 27), (18, 27), color=APP)
     arrow(ax, (80.5, 12), (86, 12), color=KONG, both=True)
     ax.text(18, 3.6, "Blocked prompt → 400 · over budget → 429 · the assistant then answers from airline facts alone.",
