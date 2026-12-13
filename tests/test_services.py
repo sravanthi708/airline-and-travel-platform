@@ -246,6 +246,26 @@ def test_agent_calls_mcp_tools_then_answers(agent, monkeypatch):
     assert not any("tool_calls" in m for m in ai.requests[1]["messages"])
 
 
+def test_agent_asks_again_when_the_model_echoes_instead_of_answering(agent, monkeypatch):
+    # gemini-3.5-flash-lite sometimes repeats the agent's scaffolding instead of replying
+    echo = {"content": 'TOOL RESULTS from the SkyLink systems: get_booking({}) returned: {"pnr": "ABC123"}'}
+    ai = FakeAI(tool_call("get_booking", path_pnr="ABC123"), echo, {"content": "Take SL206 at 21:05."})
+    monkeypatch.setattr(agent, "post_ai", ai)
+    body = TestClient(agent.app).post("/assistant/agent", json={"message": "What are my options?",
+                                                                "pnr": "ABC123"}).json()
+    assert body["source"] == "agent" and body["reply"] == "Take SL206 at 21:05."
+    assert ai.requests[2]["messages"][-1]["content"] == agent.ANSWER_NUDGE
+
+
+def test_agent_never_shows_an_echo_to_the_passenger(agent, monkeypatch):
+    ai = FakeAI(tool_call("get_booking", path_pnr="ABC123"), {"content": "[tool step] get_booking"}, {"content": ""})
+    monkeypatch.setattr(agent, "post_ai", ai)
+    body = TestClient(agent.app).post("/assistant/agent", json={"message": "What are my options?",
+                                                                "pnr": "ABC123"}).json()
+    assert body["source"] == "agent-incomplete"
+    assert "[tool step]" not in body["reply"] and "SL206" in body["reply"]   # rule-based answer instead
+
+
 def test_agent_rebook_waits_for_confirmation(agent, monkeypatch):
     ai = FakeAI(tool_call("rebook_booking", path_pnr="ABC123", body={"new_flight_number": "SL206"}))
     monkeypatch.setattr(agent, "post_ai", ai)

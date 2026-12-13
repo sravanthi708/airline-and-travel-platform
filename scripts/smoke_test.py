@@ -171,10 +171,14 @@ def main():
         check("repeat question served from semantic cache", again.get("cache") == "Hit",
               f"{first.get('cache')} → {again.get('cache')}")
         other = ask(q, "DEF456")
-        # Same question, different booking: the answer must be about James (DEF456), never
-        # Priya's cached answer for GHI012. It may itself be a cache hit from an earlier run.
+        # Same question, different booking: the answer must be about James's booking (DEF456,
+        # flight SL101), never Priya's cached answer for GHI012 (flight SL404). Models do not
+        # always greet by name, so the flight number counts too. It may itself be a cache hit
+        # from an earlier run.
+        reply = other.get("reply") or ""
         check("other booking never gets another passenger's cached answer",
-              other.get("source") == "llm" and "James" in other.get("reply", "") and "Priya" not in other.get("reply", ""),
+              other.get("source") == "llm" and ("James" in reply or "SL101" in reply)
+              and "Priya" not in reply and "SL404" not in reply,
               f"cache {other.get('cache')}")
 
     print(f"\n{sum(results)}/{len(results)} checks passed"

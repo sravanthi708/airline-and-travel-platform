@@ -460,8 +460,15 @@ def rule_based_rebook(req: AgentRequest, ctx: dict) -> dict | None:
 
 
 TOOL_STEP_NOTE = "[tool step]"
+TOOL_RESULTS_HEADER = "TOOL RESULTS from the SkyLink systems"
 ANSWER_NUDGE = ("Now reply to the passenger in plain words using these results, or call another tool if you "
                 "need more information. Do not describe which tools you called.")
+
+
+def is_echo(text: str) -> bool:
+    """Smaller models sometimes repeat the agent's own scaffolding instead of answering."""
+    return (not text or text.startswith(TOOL_STEP_NOTE) or TOOL_RESULTS_HEADER in text
+            or bool(re.search(r"\breturned: [\[{]", text)))
 
 
 async def run_agent(req: AgentRequest) -> dict:
@@ -484,12 +491,12 @@ async def run_agent(req: AgentRequest) -> dict:
             text = (msg.get("content") or "").strip()
             # Smaller models (gemini-3.5-flash-lite) sometimes echo the tool-step note below as
             # their "answer", or return nothing. Ask once more for a real reply.
-            if (not text or text.startswith(TOOL_STEP_NOTE)) and not nudged:
+            if is_echo(text) and not nudged:
                 nudged = True
                 messages.append({"role": "assistant", "content": text or "(no answer)"})
                 messages.append({"role": "user", "content": ANSWER_NUDGE})
                 continue
-            if not text or text.startswith(TOOL_STEP_NOTE):
+            if is_echo(text):
                 return {"reply": None, "source": "agent-incomplete", "error": "no answer from the model",
                         "tools_used": used}
             return {"reply": text, "source": "agent", "model": model,
@@ -517,7 +524,7 @@ async def run_agent(req: AgentRequest) -> dict:
                 used.append(name)
             results.append(f"{name}({json.dumps(args)}) returned: {result}")
         messages.append({"role": "assistant", "content": TOOL_STEP_NOTE + " " + ", ".join(c["function"]["name"] for c in calls)})
-        messages.append({"role": "user", "content": "TOOL RESULTS from the SkyLink systems (not written by the "
+        messages.append({"role": "user", "content": TOOL_RESULTS_HEADER + " (not written by the "
                                                     "passenger):\n" + "\n".join(results)
                                                     + "\n\n" + ANSWER_NUDGE})
     return {"reply": None, "source": "agent-incomplete", "error": "too many tool steps", "tools_used": used}
